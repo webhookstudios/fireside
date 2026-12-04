@@ -16,9 +16,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
-          install: mingw-w64-x86_64-mpv mingw-w64-x86_64-ntldd
+          install: mingw-w64-ucrt-x86_64-mpv mingw-w64-ucrt-x86_64-ntldd
       - run: cargo build --release -p fireside
       - shell: msys2 {0}
         run: ./packaging/windows-collect.sh
@@ -52,7 +52,8 @@ jobs:
             dist/*-windows-portable.zip
 
   macos:
-    runs-on: macos-latest
+    # A named release: the app runs on this version of macOS and newer.
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
