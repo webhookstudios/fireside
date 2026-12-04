@@ -1,0 +1,15 @@
+[package]
+name = "fireside"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fireside-core.workspace = true
+fireside-mpv.workspace = true
+sedge-theme.workspace = true
+eframe.workspace = true
+rfd.workspace = true
+winit.workspace = true
+pollster.workspace = true
+png.workspace = true

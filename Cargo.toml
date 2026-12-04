@@ -1,0 +1,30 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "app"]
+
+[workspace.package]
+version = "2.0.0-alpha.1"
+edition = "2024"
+license = "GPL-2.0-or-later"
+
+[workspace.dependencies]
+fireside-core = { path = "crates/core" }
+fireside-mpv = { path = "crates/mpv" }
+sedge-theme = { path = "crates/theme" }
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "wayland", "x11"] }
+egui_extras = { version = "0.38", default-features = false, features = ["svg"] }
+# eframe leaves winit's own features off; GNOME on Wayland needs the app to draw its title bar.
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06", "wayland-csd-adwaita"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+libloading = "0.9"
+lofty = "0.25"
+image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
+pollster = "0.4"
+png = "0.18"
+directories = "6"
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+
+[profile.release]
+lto = "thin"
+strip = true

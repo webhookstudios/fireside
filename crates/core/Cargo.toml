@@ -1,0 +1,13 @@
+[package]
+name = "fireside-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+fireside-mpv.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+directories.workspace = true
+lofty.workspace = true
+image.workspace = true
