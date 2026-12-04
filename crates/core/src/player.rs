@@ -61,6 +61,9 @@ pub struct Status {
     /// The file that is loaded, empty when nothing is.
     pub location: String,
     pub title: String,
+    /// From the file's own tags, empty when it has none.
+    pub artist: String,
+    pub album: String,
     pub position: f64,
     pub duration: f64,
     pub paused: bool,
@@ -277,6 +280,8 @@ impl Player {
                 }
                 self.status.location.clear();
                 self.status.title.clear();
+                self.status.artist.clear();
+                self.status.album.clear();
                 self.status.tracks.clear();
             }
             Event::Property { name, value } => self.property(&name, value),
@@ -295,6 +300,14 @@ impl Player {
             None => display_title(&location, &title),
         };
         self.status.title = title.clone();
+        let tag = |key: &str| {
+            self.mpv
+                .get(&format!("metadata/by-key/{key}"))
+                .unwrap_or_default()
+        };
+        let (artist, album) = (tag("artist"), tag("album"));
+        self.status.artist = artist;
+        self.status.album = album;
         self.history.add_recent(&location, &title);
         self.history_changed = true;
         self.last_saved_position = 0.0;

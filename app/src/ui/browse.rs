@@ -204,6 +204,7 @@ pub fn show(app: &mut App, ui: &mut Ui, title: &str, folder: Option<&Path>) {
                         let location = sub.to_string_lossy();
                         let row = Row {
                             location: &location,
+                            logo: None,
                             icon: icons::FOLDER,
                             art: vec2(56.0, 34.0),
                             round: false,
@@ -221,6 +222,7 @@ pub fn show(app: &mut App, ui: &mut Ui, title: &str, folder: Option<&Path>) {
                     let file = &files[at];
                     let row = Row {
                         location: &file.location,
+                        logo: None,
                         icon: icon_for(&file.location),
                         art: vec2(56.0, 34.0),
                         round: false,

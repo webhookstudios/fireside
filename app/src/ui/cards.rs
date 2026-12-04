@@ -132,6 +132,9 @@ pub fn caption(
 
 pub struct Row<'a> {
     pub location: &'a str,
+    /// For channels: the logo's address, perhaps empty. Room is left at the end for a
+    /// star.
+    pub logo: Option<&'a str>,
     pub icon: Icon,
     /// The size of the picture; zero width for none.
     pub art: Vec2,
@@ -161,10 +164,22 @@ pub fn media_row(app: &mut App, ui: &mut Ui, height: f32, row: Row<'_>) -> Respo
     if row.art.x > 0.0 {
         let art = Rect::from_min_size(pos2(left, rect.center().y - row.art.y / 2.0), row.art);
         let radius = if row.round { (row.art.y / 2.0) as u8 } else { 6 };
-        picture(app, ui, art, row.location, row.icon, radius);
+        let logo = row.logo.filter(|l| !l.is_empty() && app.settings.channel_logos);
+        match logo.and_then(|l| app.thumbs.logo(l, row.location)) {
+            Some(texture) => {
+                // Many logos are dark on nothing, so they get a light card.
+                ui.painter()
+                    .rect_filled(art, CornerRadius::same(radius), egui::Color32::from_gray(232));
+                let space = art.shrink(3.0);
+                let size = texture.resolution_vec2();
+                let scale = (space.width() / size.x).min(space.height() / size.y);
+                egui::Image::new(&texture).paint_at(ui, Rect::from_center_size(art.center(), size * scale));
+            }
+            None => picture(app, ui, art, row.location, row.icon, radius),
+        }
         left = art.right() + 12.0;
     }
-    let mut right = rect.right() - 10.0;
+    let mut right = rect.right() - if row.logo.is_some() { 48.0 } else { 10.0 };
     if !row.note.is_empty() {
         let used = ui.painter().text(
             pos2(right, rect.center().y),

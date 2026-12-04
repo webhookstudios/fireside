@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use crate::{media, store};
+use crate::{media, net, store};
 
 const MAX_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_CHANNELS: usize = 30_000;
@@ -19,6 +19,9 @@ pub struct Channel {
     pub name: String,
     pub url: String,
     pub group: String,
+    /// The address of its picture, if the list gave one.
+    pub logo: String,
+    pub favorite: bool,
     /// The list it was imported from; empty when added by hand.
     pub list: String,
     /// Channels that are off stay saved but aren't offered for watching.
@@ -31,6 +34,8 @@ impl Default for Channel {
             name: String::new(),
             url: String::new(),
             group: String::new(),
+            logo: String::new(),
+            favorite: false,
             list: String::new(),
             on: true,
         }
@@ -84,6 +89,7 @@ pub fn parse(text: &str) -> Result<Vec<Channel>, String> {
     }
     let mut out: Vec<Channel> = Vec::new();
     let (mut name, mut group, mut extra_group) = (String::new(), String::new(), String::new());
+    let mut logo = String::new();
     for line in text.trim_start_matches('\u{feff}').lines() {
         let line = line.trim();
         if let Some(info) = line.strip_prefix("#EXTINF:") {
@@ -92,6 +98,11 @@ pub fn parse(text: &str) -> Result<Vec<Channel>, String> {
                 name = tidy(attribute(info, "tvg-name").unwrap_or_default());
             }
             group = tidy(attribute(info, "group-title").unwrap_or_default());
+            logo = attribute(info, "tvg-logo")
+                .map(str::trim)
+                .filter(|l| net::is_web(l) && l.len() < 2000)
+                .unwrap_or_default()
+                .to_string();
         } else if let Some(g) = line.strip_prefix("#EXTGRP:") {
             extra_group = tidy(g);
         } else if !line.is_empty() && !line.starts_with('#') {
@@ -105,6 +116,7 @@ pub fn parse(text: &str) -> Result<Vec<Channel>, String> {
                     },
                     group: group.split(';').next().unwrap_or_default().trim().to_string(),
                     url,
+                    logo: logo.clone(),
                     ..Channel::default()
                 });
                 if out.len() >= MAX_CHANNELS {
@@ -113,6 +125,7 @@ pub fn parse(text: &str) -> Result<Vec<Channel>, String> {
             }
             name.clear();
             group.clear();
+            logo.clear();
             extra_group.clear();
         }
     }
@@ -126,16 +139,60 @@ pub fn parse(text: &str) -> Result<Vec<Channel>, String> {
     Ok(out)
 }
 
+/// A list that came from a web address, so it can be fetched again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Source {
+    pub list: String,
+    pub url: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Channels {
     pub all: Vec<Channel>,
+    pub sources: Vec<Source>,
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct Imported {
     pub added: usize,
     pub already_there: usize,
+    /// Dropped from a web list since it was last fetched.
+    pub removed: usize,
+}
+
+/// Fetches the channel list at a web address. Blocks, so call it off the interface thread.
+pub fn download(url: &str) -> Result<Vec<u8>, String> {
+    net::get(url.trim(), MAX_BYTES, std::time::Duration::from_secs(60))
+        .map_err(|why| format!("The list couldn't be downloaded: {why}."))
+}
+
+/// What to call a list fetched from `url`: its file name, or the server where that says
+/// nothing.
+fn web_name(url: &str) -> String {
+    let path = url.split(['?', '#']).next().unwrap_or(url);
+    let file = path
+        .split_once("://")
+        .and_then(|(_, r)| r.split_once('/'))
+        .map_or("", |(_, p)| p);
+    let mut name = if file.trim_end_matches('/').is_empty() {
+        String::new()
+    } else {
+        tidy(&media::title_for(path))
+    };
+    if let Some((stem, extension)) = name.rsplit_once('.')
+        && ["m3u", "m3u8", "php", "txt"]
+            .iter()
+            .any(|e| extension.eq_ignore_ascii_case(e))
+    {
+        name = stem.to_string();
+    }
+    let dull = ["", "channels", "get", "index", "list", "m3u", "playlist", "tv"];
+    if dull.contains(&name.to_lowercase().as_str()) {
+        net::host(url).unwrap_or_else(|| "Web list".into())
+    } else {
+        name
+    }
 }
 
 impl Channels {
@@ -143,6 +200,7 @@ impl Channels {
         let mut channels: Channels = store::load(path);
         // A file edited by hand mustn't slip in something that isn't a stream.
         channels.all.retain(|c| address(&c.url).is_some());
+        channels.sources.retain(|s| net::is_web(&s.url));
         channels
     }
 
@@ -150,8 +208,36 @@ impl Channels {
         store::save(path, self)
     }
 
-    /// Adds the channels of a list file. Ones already saved keep their on/off choice and
-    /// pick up the list's latest name and group.
+    /// Takes in channels under the name `list`. Ones already saved keep their on/off and
+    /// favorite choices and pick up the latest name, group and logo.
+    fn merge(&mut self, found: Vec<Channel>, list: &str) -> Imported {
+        let mut at: HashMap<String, usize> = self
+            .all
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c.url.clone(), i))
+            .collect();
+        let mut result = Imported::default();
+        for mut channel in found {
+            if let Some(&i) = at.get(&channel.url) {
+                let kept = &mut self.all[i];
+                kept.name = channel.name;
+                kept.group = channel.group;
+                if !channel.logo.is_empty() {
+                    kept.logo = channel.logo;
+                }
+                result.already_there += 1;
+            } else if self.all.len() < MAX_CHANNELS {
+                channel.list = list.to_string();
+                at.insert(channel.url.clone(), self.all.len());
+                self.all.push(channel);
+                result.added += 1;
+            }
+        }
+        result
+    }
+
+    /// Adds the channels of a list file.
     pub fn import(&mut self, path: &Path) -> Result<Imported, String> {
         let size = fs::metadata(path)
             .map_err(|e| format!("That file couldn't be read: {e}"))?
@@ -162,27 +248,40 @@ impl Channels {
         let bytes = fs::read(path).map_err(|e| format!("That file couldn't be read: {e}"))?;
         let found = parse(&String::from_utf8_lossy(&bytes))?;
         let list = tidy(&path.file_stem().unwrap_or_default().to_string_lossy());
-        let mut at: HashMap<String, usize> = self
-            .all
-            .iter()
-            .enumerate()
-            .map(|(i, c)| (c.url.clone(), i))
-            .collect();
-        let mut result = Imported {
-            added: 0,
-            already_there: 0,
-        };
-        for mut channel in found {
-            if let Some(&i) = at.get(&channel.url) {
-                self.all[i].name = channel.name;
-                self.all[i].group = channel.group;
-                result.already_there += 1;
-            } else if self.all.len() < MAX_CHANNELS {
-                channel.list = list.clone();
-                at.insert(channel.url.clone(), self.all.len());
-                self.all.push(channel);
-                result.added += 1;
+        Ok(self.merge(found, &list))
+    }
+
+    /// Takes in a list [`download`]ed from `url`. Fetching the same address again
+    /// updates it: new channels arrive, and ones no longer listed go unless they're
+    /// favorites.
+    pub fn import_web(&mut self, url: &str, bytes: &[u8]) -> Result<Imported, String> {
+        let url = url.trim();
+        let found = parse(&String::from_utf8_lossy(bytes))?;
+        let known = self.sources.iter().find(|s| s.url == url).map(|s| s.list.clone());
+        let list = known.clone().unwrap_or_else(|| {
+            let base = web_name(url);
+            let taken = |n: &str| self.all.iter().any(|c| c.list == n);
+            let mut name = base.clone();
+            for i in 2..1000 {
+                if !taken(&name) {
+                    break;
+                }
+                name = format!("{base} ({i})");
             }
+            name
+        });
+        let listed: BTreeSet<String> = found.iter().map(|c| c.url.clone()).collect();
+        let mut result = self.merge(found, &list);
+        if known.is_some() {
+            let before = self.all.len();
+            self.all
+                .retain(|c| c.list != list || c.favorite || listed.contains(&c.url));
+            result.removed = before - self.all.len();
+        } else {
+            self.sources.push(Source {
+                list,
+                url: url.to_string(),
+            });
         }
         Ok(result)
     }
@@ -210,6 +309,14 @@ impl Channels {
     pub fn remove(&mut self, urls: &[String]) {
         let gone: BTreeSet<&str> = urls.iter().map(String::as_str).collect();
         self.all.retain(|c| !gone.contains(c.url.as_str()));
+        // A list with nothing left of it is forgotten.
+        self.sources.retain(|s| self.all.iter().any(|c| c.list == s.list));
+    }
+
+    pub fn set_favorite(&mut self, url: &str, favorite: bool) {
+        if let Some(channel) = self.all.iter_mut().find(|c| c.url == url) {
+            channel.favorite = favorite;
+        }
     }
 
     pub fn set_on(&mut self, urls: &[String], on: bool) {
@@ -289,16 +396,19 @@ mod tests {
             channels.import(&list).unwrap(),
             Imported {
                 added: 3,
-                already_there: 0
+                already_there: 0,
+                removed: 0
             }
         );
         assert_eq!(channels.all[0].list, "My TV");
         channels.set_on(&["https://example.org/one.m3u8".into()], false);
+        channels.set_favorite("rtsp://example.org/three", true);
         assert_eq!(
             channels.import(&list).unwrap(),
             Imported {
                 added: 0,
-                already_there: 3
+                already_there: 3,
+                removed: 0
             }
         );
         assert!(!channels.all[0].on, "importing again keeps the choice");
@@ -314,5 +424,57 @@ mod tests {
         channels.save(&file).unwrap();
         assert_eq!(Channels::load(&file).all, channels.all);
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn web_lists_update_in_place() {
+        let url = "https://tv.example.org/lists/get.php?user=a";
+        let list = |names: &[&str]| {
+            let lines: String = names
+                .iter()
+                .map(|n| {
+                    format!(
+                        "#EXTINF:-1 tvg-logo=\"https://img.example.org/{n}.png\",{n}\nhttps://x.test/{n}\n"
+                    )
+                })
+                .collect();
+            format!("#EXTM3U\n{lines}").into_bytes()
+        };
+        let mut channels = Channels::default();
+        assert_eq!(
+            channels.import_web(url, &list(&["a", "b", "c"])).unwrap().added,
+            3
+        );
+        assert_eq!(channels.all[0].list, "tv.example.org");
+        assert_eq!(channels.all[0].logo, "https://img.example.org/a.png");
+        channels.set_favorite("https://x.test/b", true);
+        channels.set_on(&["https://x.test/a".into()], false);
+        let result = channels.import_web(url, &list(&["a", "d"])).unwrap();
+        assert_eq!((result.added, result.already_there, result.removed), (1, 1, 1));
+        let names: Vec<_> = channels.all.iter().map(|c| c.name.as_str()).collect();
+        assert_eq!(
+            names,
+            ["a", "b", "d"],
+            "the favorite stays though it's gone from the list"
+        );
+        assert!(!channels.all[0].on);
+        assert_eq!(channels.sources.len(), 1);
+        channels.remove(&channels.all.iter().map(|c| c.url.clone()).collect::<Vec<_>>());
+        assert!(channels.sources.is_empty());
+        assert_eq!(web_name("https://x.test/My%20List.m3u8"), "My List");
+        assert_eq!(web_name("https://x.test/"), "x.test");
+    }
+
+    #[test]
+    fn downloads_a_list() {
+        let server = crate::net::testserver::serve(|_, _| (200, vec![], LIST.as_bytes().to_vec()));
+        let mut channels = Channels::default();
+        let url = format!("{server}/mine.m3u");
+        assert_eq!(
+            channels.import_web(&url, &download(&url).unwrap()).unwrap().added,
+            3
+        );
+        assert_eq!(channels.all[0].list, "mine");
+        assert!(download("not an address").unwrap_err().contains("http"));
     }
 }

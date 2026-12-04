@@ -11,7 +11,7 @@ use fireside_core::media;
 use sedge_theme::{display, icons, strong};
 
 use super::widgets::{IconButton, primary, row, secondary, section, switch};
-use super::{controls, menus, pages};
+use super::{controls, menus, mini, pages};
 use crate::app::{App, Dialog, Page, Pick, is_fullscreen};
 
 pub fn draw(app: &mut App, ui: &mut Ui) {
@@ -26,6 +26,13 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
         .player
         .as_ref()
         .is_some_and(|p| p.status.loaded() || !p.status.queue.is_empty());
+    if app.mini.is_some() {
+        if loaded {
+            mini::draw(app, ui);
+            return;
+        }
+        app.leave_mini(&ctx);
+    }
     if app.page == Page::Playing && !loaded && app.player.is_some() {
         app.go(app.back.clone());
     }
@@ -291,9 +298,8 @@ fn queue(app: &mut App, ui: &mut Ui) {
                 .needs(any, "it's already empty")
                 .show(ui, &p)
                 .clicked()
-                && let Some(player) = &mut app.player
             {
-                player.stop();
+                app.stop_all();
             }
             if IconButton::new(icons::SAVE, "Save as a playlist (Ctrl+S)")
                 .needs(any, "add something to the queue first")
@@ -367,6 +373,9 @@ fn keys(app: &mut App, ctx: &egui::Context) {
     if command(Key::L) {
         app.dialog = Some(Dialog::Location(String::new()));
     }
+    if command(Key::M) {
+        app.toggle_mini(ctx);
+    }
     if command(Key::S) && !app.queue_locations().is_empty() {
         app.dialog = Some(Dialog::NewPlaylist {
             name: String::new(),
@@ -389,35 +398,38 @@ fn keys(app: &mut App, ctx: &egui::Context) {
     if key(Key::F9) {
         app.settings.queue_open = !app.settings.queue_open;
     }
+    if app.mini.is_some() && !focused && key(Key::Escape) {
+        app.leave_mini(ctx);
+    }
     let big = ctx.input(|i| i.modifiers.shift);
     let skip = app.settings.skip_seconds * if big { 6.0 } else { 1.0 };
-    let mut used = false;
+    let active = app
+        .player
+        .as_ref()
+        .is_some_and(|p| p.status.loaded() || p.is_tuned());
+    if !active {
+        return;
+    }
+    // These follow the TV while casting.
+    if (!focused && key(Key::Space)) || key(Key::K) {
+        app.toggle_play();
+    }
+    let arrow = |k| {
+        !focused && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, k) || i.consume_key(Modifiers::SHIFT, k))
+    };
+    if arrow(Key::ArrowLeft) {
+        app.skip(-skip);
+    }
+    if arrow(Key::ArrowRight) {
+        app.skip(skip);
+    }
+    if key(Key::N) {
+        app.next_item();
+    }
+    if key(Key::P) {
+        app.previous_item();
+    }
     if let Some(player) = &mut app.player {
-        if !player.status.loaded() && !player.is_tuned() {
-            return;
-        }
-        if (!focused && key(Key::Space)) || key(Key::K) {
-            player.toggle_pause();
-            used = true;
-        }
-        let arrow = |k| {
-            !focused
-                && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, k) || i.consume_key(Modifiers::SHIFT, k))
-        };
-        if arrow(Key::ArrowLeft) {
-            player.skip(-skip);
-            used = true;
-        }
-        if arrow(Key::ArrowRight) {
-            player.skip(skip);
-            used = true;
-        }
-        if key(Key::N) {
-            player.next();
-        }
-        if key(Key::P) {
-            player.previous();
-        }
         if key(Key::Comma) {
             player.frame_step(true);
         }
@@ -449,9 +461,6 @@ fn keys(app: &mut App, ctx: &egui::Context) {
         if key(Key::H) {
             player.set_subtitle_delay(delay + 0.1);
         }
-    }
-    if used {
-        app.last_pointer = Instant::now();
     }
     let volume = app.settings.volume;
     if !focused && key(Key::ArrowUp) {
@@ -493,6 +502,7 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("S", "Snapshot"),
     ("F, Esc", "Fullscreen, leave fullscreen"),
     ("F9", "Show the queue"),
+    ("Ctrl+M", "Mini player"),
     ("Ctrl+O / Ctrl+L", "Open files / a web address (⌘ on a Mac)"),
     ("Ctrl+S", "Save the queue as a playlist"),
 ];
@@ -642,12 +652,35 @@ fn dialogs(app: &mut App, ctx: &egui::Context) {
                 });
                 let note = "Off takes Live TV out of the sidebar. Channels you've added are kept.";
                 ui.add(egui::Label::new(RichText::new(note).size(12.0).color(p.muted)).wrap());
+                if app.settings.live_tv {
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        if switch(ui, &p, app.settings.channel_logos, "Show channel logos").clicked() {
+                            app.settings.channel_logos = !app.settings.channel_logos;
+                        }
+                        ui.label("Show channel logos");
+                    });
+                    let note = "Logos are downloaded from the addresses your channel lists give.";
+                    ui.add(egui::Label::new(RichText::new(note).size(12.0).color(p.muted)).wrap());
+                }
                 ui.add_space(10.0);
                 done = ui
                     .with_layout(Layout::right_to_left(Align::Center), |ui| {
                         secondary(ui, "Close").clicked()
                     })
                     .inner;
+            }
+            Dialog::AddWebList { url } => {
+                heading(ui, "Add a list from a web address");
+                let entered = field(ui, url, "https://…/channels.m3u");
+                let hint = "The address of a channel list (.m3u or .m3u8). Fireside downloads it now; \
+                            Update, under Choose channels, fetches it again.";
+                ui.add(egui::Label::new(RichText::new(hint).size(12.0).color(p.muted)).wrap());
+                let (yes, no) = buttons(ui, "Add");
+                done = no;
+                if yes || entered {
+                    done = app.fetch_list(url);
+                }
             }
             Dialog::ClearHistory => {
                 heading(ui, "Clear viewing history?");

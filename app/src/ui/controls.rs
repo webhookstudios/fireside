@@ -7,16 +7,19 @@ use fireside_core::media::clock;
 use sedge_theme::{icons, strong};
 
 use super::cards::picture;
-use super::menus;
 use super::widgets::{IconButton, clipped_text, play_button, track};
+use super::{menus, mini};
 use crate::app::{App, Page, is_fullscreen};
 
 const GAP: f32 = 4.0;
 
 pub fn seek_row(app: &mut App, ui: &mut Ui) {
     let p = app.palette;
-    let Some(player) = &app.player else { return };
-    let (position, duration) = (player.status.position, player.status.duration);
+    if app.player.is_none() {
+        return;
+    }
+    let now = app.now();
+    let (position, duration) = (now.position, now.duration);
     let seekable = duration > 0.0;
     let mut target = None;
     ui.horizontal(|ui| {
@@ -50,18 +53,20 @@ pub fn seek_row(app: &mut App, ui: &mut Ui) {
             ui.label(RichText::new("Live").family(strong()).size(12.5).color(p.accent));
         }
     });
-    if let (Some(target), Some(player)) = (target, &mut app.player) {
-        // Only seek when the pointer has really moved somewhere new.
-        if (target - player.status.position).abs() > 0.25 {
-            player.seek(target);
-        }
+    // Only seek when the pointer has really moved somewhere new.
+    if let Some(target) = target
+        && (target - position).abs() > 0.25
+    {
+        app.seek_to(target);
     }
 }
 
 fn volume(app: &mut App, ui: &mut Ui, slider: bool) {
     let p = app.palette;
-    let Some(player) = &app.player else { return };
-    let (level, muted) = (player.status.volume, player.status.muted);
+    if app.player.is_none() {
+        return;
+    }
+    let (level, muted) = app.level();
     // Laid out right to left: slider, speaker, then the percentage, which only shows
     // for a moment after a change and so sits where its empty space isn't noticed.
     if slider {
@@ -102,17 +107,15 @@ fn volume(app: &mut App, ui: &mut Ui, slider: bool) {
 fn transport(app: &mut App, ui: &mut Ui, full: bool) {
     let p = app.palette;
     let Some(player) = &app.player else { return };
-    // A channel that failed offers play, which tries it again.
-    let paused = player.status.paused || (player.is_tuned() && player.status.failed);
     let has_next = player.has_next();
-    let seekable = player.status.duration > 0.0;
+    let now = app.now();
+    let seekable = now.duration > 0.0;
     let skip = app.settings.skip_seconds;
     if IconButton::new(icons::PREVIOUS, "Previous (P)")
         .show(ui, &p)
         .clicked()
-        && let Some(player) = &mut app.player
     {
-        player.previous();
+        app.previous_item();
     }
     if full {
         let back = IconButton::new(icons::BACK, format!("Back {skip:.0} seconds (Left)"));
@@ -120,15 +123,12 @@ fn transport(app: &mut App, ui: &mut Ui, full: bool) {
             .needs(seekable, "not for live streams")
             .show(ui, &p)
             .clicked()
-            && let Some(player) = &mut app.player
         {
-            player.skip(-skip);
+            app.skip(-skip);
         }
     }
-    if play_button(ui, &p, paused, if full { 46.0 } else { 36.0 }).clicked()
-        && let Some(player) = &mut app.player
-    {
-        player.toggle_pause();
+    if play_button(ui, &p, now.paused, if full { 46.0 } else { 36.0 }).clicked() {
+        app.toggle_play();
     }
     if full {
         let forward = IconButton::new(icons::FORWARD, format!("Forward {skip:.0} seconds (Right)"));
@@ -136,18 +136,16 @@ fn transport(app: &mut App, ui: &mut Ui, full: bool) {
             .needs(seekable, "not for live streams")
             .show(ui, &p)
             .clicked()
-            && let Some(player) = &mut app.player
         {
-            player.skip(skip);
+            app.skip(skip);
         }
     }
     if IconButton::new(icons::NEXT, "Next (N)")
         .needs(has_next, "add more to the queue first")
         .show(ui, &p)
         .clicked()
-        && let Some(player) = &mut app.player
     {
-        player.next();
+        app.next_item();
     }
 }
 
@@ -177,56 +175,109 @@ fn centered_transport(app: &mut App, ui: &mut Ui, bar: egui::Rect, full: bool) -
     ((bar.width() - width) / 2.0 - 2.0 * GAP).max(0.0)
 }
 
+/// A tool on one side of the full bar.
+#[derive(Clone, Copy)]
+enum Tool {
+    Subtitles,
+    Tracks,
+    Speed,
+    Adjust,
+    AsAudio,
+    Sleep,
+    Snapshot,
+}
+
+/// In the order they're shown; a narrow window keeps those with the lowest ranks.
+const TOOLS: [(Tool, usize); 7] = [
+    (Tool::Subtitles, 0),
+    (Tool::Tracks, 2),
+    (Tool::Speed, 3),
+    (Tool::Adjust, 1),
+    (Tool::AsAudio, 4),
+    (Tool::Sleep, 5),
+    (Tool::Snapshot, 6),
+];
+
+fn tool(app: &mut App, ui: &mut Ui, which: Tool) {
+    let p = app.palette;
+    let Some(player) = &app.player else { return };
+    let status = &player.status;
+    let (has_video, has_picture) = (status.has_video(), status.has_picture());
+    let has_video_track = status.tracks_of("video").any(|t| !t.cover);
+    match which {
+        Tool::Subtitles => {
+            let b = IconButton::new(icons::SUBTITLES, "Subtitles")
+                .needs(has_video, "play a video first")
+                .show(ui, &p);
+            menus::from(app, &b, menus::subtitles);
+        }
+        Tool::Tracks => {
+            let b = IconButton::new(icons::TRACKS, "Audio track").show(ui, &p);
+            menus::from(app, &b, menus::audio);
+        }
+        Tool::Speed => {
+            let b = IconButton::new(icons::SPEED, "Speed").show(ui, &p);
+            menus::from(app, &b, menus::speed);
+        }
+        Tool::Adjust => {
+            let b = IconButton::new(icons::SLIDERS, "Equalizer and picture")
+                .active(app.settings.eq_on)
+                .show(ui, &p);
+            menus::from(app, &b, menus::adjust);
+        }
+        Tool::AsAudio => {
+            let tip = if app.audio_only {
+                "Show the picture"
+            } else {
+                "Play as audio"
+            };
+            let b = IconButton::new(icons::HEADPHONES, tip)
+                .active(app.audio_only)
+                .needs(has_video_track || has_picture, "play a video first")
+                .show(ui, &p);
+            if b.clicked() {
+                let on = !app.audio_only;
+                app.set_audio_only(on);
+            }
+        }
+        Tool::Sleep => {
+            let b = IconButton::new(icons::MOON, "Sleep timer")
+                .active(app.sleep.is_some())
+                .show(ui, &p);
+            menus::from(app, &b, menus::sleep);
+        }
+        Tool::Snapshot => {
+            let b = IconButton::new(icons::CAMERA, "Snapshot (S)")
+                .needs(has_video, "play a video first")
+                .show(ui, &p);
+            if b.clicked() {
+                app.snapshot();
+            }
+        }
+    }
+}
+
 /// The full bar: seek row on top, then tools, transport and volume.
 pub fn full(app: &mut App, ui: &mut Ui) {
     let p = app.palette;
     seek_row(app, ui);
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(width, 48.0), Sense::hover());
-    let wide = width >= 700.0;
-    let Some(player) = &app.player else { return };
-    let status = &player.status;
-    let (has_video, has_picture) = (status.has_video(), status.has_picture());
-    let has_video_track = status.tracks_of("video").any(|t| !t.cover);
-    let sleeping = app.sleep.is_some();
-
+    if app.player.is_none() {
+        return;
+    }
     let side = centered_transport(app, ui, rect, width >= 520.0);
+    // How many buttons fit beside the transport.
+    let fits = ((side + GAP) / (34.0 + GAP)).floor() as usize;
+
     let mut left = part(
         ui,
         rect.with_max_x(rect.left() + side),
         Layout::left_to_right(Align::Center),
     );
-    let b = IconButton::new(icons::SUBTITLES, "Subtitles")
-        .needs(has_video, "play a video first")
-        .show(&mut left, &p);
-    menus::from(app, &b, menus::subtitles);
-    if wide {
-        let b = IconButton::new(icons::TRACKS, "Audio track").show(&mut left, &p);
-        menus::from(app, &b, menus::audio);
-        let b = IconButton::new(icons::SPEED, "Speed").show(&mut left, &p);
-        menus::from(app, &b, menus::speed);
-    }
-    if width >= 520.0 {
-        let b = IconButton::new(icons::SLIDERS, "Equalizer and picture")
-            .active(app.settings.eq_on)
-            .show(&mut left, &p);
-        menus::from(app, &b, menus::adjust);
-    }
-    if wide {
-        let b = IconButton::new(
-            icons::HEADPHONES,
-            if app.audio_only {
-                "Show the picture"
-            } else {
-                "Play as audio"
-            },
-        )
-        .active(app.audio_only)
-        .needs(has_video_track || has_picture, "play a video first")
-        .show(&mut left, &p);
-        if b.clicked() {
-            let on = !app.audio_only;
-            app.set_audio_only(on);
+    for (which, rank) in TOOLS {
+        if rank < fits {
+            tool(app, &mut left, which);
         }
     }
 
@@ -244,25 +295,28 @@ pub fn full(app: &mut App, ui: &mut Ui) {
     if IconButton::new(icon, tip).show(&mut right, &p).clicked() {
         app.toggle_fullscreen(right.ctx());
     }
-    volume(app, &mut right, wide);
-    if width >= 600.0 {
+    // Fullscreen, speaker, cast, mini player and queue; then the slider if there's
+    // still room for it and its percentage.
+    let slider = side >= 5.0 * (34.0 + GAP) + 92.0 + 38.0 + 2.0 * GAP;
+    volume(app, &mut right, slider);
+    if fits >= 3 {
+        let b = IconButton::new(icons::CAST, "Play on a TV or speaker")
+            .active(app.cast.is_some())
+            .show(&mut right, &p);
+        menus::from(app, &b, menus::cast);
+    }
+    if fits >= 4 {
+        let tip = format!("Mini player (Ctrl+M). {}", mini::keep_on_top_hint());
+        if IconButton::new(icons::MINI, tip).show(&mut right, &p).clicked() {
+            app.toggle_mini(right.ctx());
+        }
+    }
+    if fits >= 5 {
         let b = IconButton::new(icons::QUEUE, "Queue (F9)")
             .active(app.settings.queue_open)
             .show(&mut right, &p);
         if b.clicked() {
             app.settings.queue_open = !app.settings.queue_open;
-        }
-    }
-    if wide && width >= 780.0 {
-        let b = IconButton::new(icons::MOON, "Sleep timer")
-            .active(sleeping)
-            .show(&mut right, &p);
-        menus::from(app, &b, menus::sleep);
-        let b = IconButton::new(icons::CAMERA, "Snapshot (S)")
-            .needs(has_video, "play a video first")
-            .show(&mut right, &p);
-        if b.clicked() {
-            app.snapshot();
         }
     }
 }
@@ -273,11 +327,15 @@ pub fn slim(app: &mut App, ui: &mut Ui) {
     let p = app.palette;
     seek_row(app, ui);
     let Some(player) = &app.player else { return };
-    let title = player.status.heading();
+    let title = match &app.cast {
+        Some(cast) => format!("{} · on {}", player.status.heading(), cast.session.device.name),
+        None => player.status.heading(),
+    };
     let location = player.status.location.clone();
-    let drawn = player.status.has_picture() && !app.audio_only;
+    let here = app.cast.is_none() && !app.audio_only;
+    let drawn = player.status.has_picture() && here;
     // Cover art is square; moving pictures are wide.
-    let wide = player.status.has_video() && !app.audio_only;
+    let wide = player.status.has_video() && here;
     let idle_icon = if player.is_tuned() {
         icons::TV
     } else {
@@ -322,12 +380,23 @@ pub fn slim(app: &mut App, ui: &mut Ui) {
     if IconButton::new(icons::CLOSE, "Stop and clear the queue")
         .show(&mut right, &p)
         .clicked()
-        && let Some(player) = &mut app.player
     {
-        player.stop();
+        app.stop_all();
+    }
+    if side >= 34.0 * 3.0 + 2.0 * GAP {
+        let b = IconButton::new(icons::CAST, "Play on a TV or speaker")
+            .active(app.cast.is_some())
+            .show(&mut right, &p);
+        menus::from(app, &b, menus::cast);
+    }
+    if side >= 34.0 * 4.0 + 3.0 * GAP {
+        let tip = format!("Mini player (Ctrl+M). {}", mini::keep_on_top_hint());
+        if IconButton::new(icons::MINI, tip).show(&mut right, &p).clicked() {
+            app.toggle_mini(right.ctx());
+        }
     }
     if side >= 34.0 * 2.0 + GAP {
-        volume(app, &mut right, side >= 230.0);
+        volume(app, &mut right, side >= 310.0);
     }
     if open {
         app.go(Page::Playing);

@@ -255,18 +255,22 @@ fn playing(app: &mut App, ui: &mut Ui) {
     let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click());
     let Some(player) = &app.player else { return };
     let status = &player.status;
-    let picture = status.has_picture() && !app.audio_only;
+    let on_tv = app.cast.as_ref().map(|c| c.session.device.name.clone());
+    let here = on_tv.is_none() && !app.audio_only;
+    let picture = status.has_picture() && here;
     let (paused, video, buffering) = (
-        status.paused,
-        status.has_video() && !app.audio_only,
-        status.buffering,
+        app.now().paused,
+        status.has_video() && here,
+        status.buffering && on_tv.is_none(),
     );
     let title = status.heading();
     // A live channel that hasn't arrived yet, or never will.
     let waiting = player.is_tuned() && !status.loaded();
     let failed = waiting && status.failed;
     let location = status.location.clone();
-    let by = if failed {
+    let by = if let Some(name) = &on_tv {
+        format!("Playing on {name}")
+    } else if failed {
         "This channel isn't responding. Press Next to try another.".to_string()
     } else if waiting {
         "Tuning in…".to_string()
@@ -297,7 +301,13 @@ fn playing(app: &mut App, ui: &mut Ui) {
                     None => {
                         ui.painter()
                             .rect_filled(art, CornerRadius::same(18), fade(p.accent_bg, 110));
-                        let icon = if waiting { icons::TV } else { icons::MUSIC };
+                        let icon = if on_tv.is_some() {
+                            icons::CAST
+                        } else if waiting {
+                            icons::TV
+                        } else {
+                            icons::MUSIC
+                        };
                         icon.paint(ui, art, side * 0.4, Color32::WHITE);
                     }
                 },
@@ -341,13 +351,21 @@ fn playing(app: &mut App, ui: &mut Ui) {
         ui.ctx()
             .request_repaint_after(hide_after.saturating_sub(idle) + Duration::from_millis(20));
     }
+    if on_tv.is_some() {
+        let spot =
+            egui::Rect::from_center_size(egui::pos2(rect.center().x, rect.top() + 34.0), vec2(150.0, 36.0));
+        if ui
+            .put(spot, egui::Button::new("Stop casting").corner_radius(18))
+            .clicked()
+        {
+            app.stop_cast(true);
+        }
+    }
     if response.double_clicked() {
         app.toggle_fullscreen(ui.ctx());
     }
-    if response.clicked()
-        && let Some(player) = &mut app.player
-    {
-        player.toggle_pause();
+    if response.clicked() {
+        app.toggle_play();
     }
     if response.hovered() {
         let scroll = ui.input(|i| i.smooth_scroll_delta().y);

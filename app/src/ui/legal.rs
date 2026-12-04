@@ -40,7 +40,9 @@ const PRIVACY: &[Part] = &[
     Point("Your settings and theme."),
     Point("What you played recently and where you stopped in videos."),
     Point("Your playlists, favorite folders and Live TV channels."),
-    Point("Small pictures made from your videos and songs, and a list of your music's tags."),
+    Point(
+        "Small pictures made from your videos and songs, copies of channel logos, and a list of your music's tags.",
+    ),
     Point("Snapshots you take, saved in a Fireside folder in your Pictures."),
     Text(
         "None of it is sent anywhere. On Linux, the first run reads your settings and history \
@@ -48,10 +50,13 @@ const PRIVACY: &[Part] = &[
          share your playlists.",
     ),
     Heading("When Fireside goes online"),
-    Text("Only when you ask it to play something that is on the internet:"),
-    Point("a web address you enter,"),
-    Point("a Live TV channel you added, or"),
-    Point("an entry in a playlist or file that points online."),
+    Text("Only for these, and only because of something you added or asked for:"),
+    Point("playing a web address you enter, a Live TV channel, or an entry that points online,"),
+    Point("downloading a channel list you add by its web address, and again when you press Update,"),
+    Point(
+        "downloading channel logos from the addresses your lists give (you can turn this off in Settings),",
+    ),
+    Point("casting, described below."),
     Text(
         "The server you reach, and your network provider, can see your IP address and what you \
          asked for. Their own terms and privacy policies apply; webhookstudios doesn't control \
@@ -61,6 +66,20 @@ const PRIVACY: &[Part] = &[
         "If the playback library is missing, the Install it for me button asks your system's \
          installer to fetch it from your system's own software sources. Fireside doesn't check \
          for updates or send crash reports.",
+    ),
+    Heading("Casting"),
+    Text(
+        "When you open the cast menu, Fireside looks for TVs and speakers on your local network. \
+         When you cast, it tells the device you pick what to play. For a file on this computer, \
+         it shares just that file with your network, at a long random address, only while \
+         casting. Casting is meant for networks you trust: Chromecast devices sign their own \
+         certificates, so Fireside can't confirm a device is what it says it is.",
+    ),
+    Heading("Media keys"),
+    Text(
+        "Fireside tells your system what's playing, including its title and cover picture, so \
+         media keys and the system's media controls work. Other apps on your computer may be \
+         able to read this.",
     ),
     Heading("Children"),
     Text("Fireside collects no information from anyone, children included."),
@@ -132,8 +151,8 @@ const CONTENT: &[Part] = &[
     Heading("Independence"),
     Text(
         "webhookstudios is an independent project and is not affiliated with or endorsed by the \
-         makers of your operating system or of any service you play from. Other names belong to \
-         their owners.",
+         makers of your operating system, your TV or any service you play from. Chromecast is a \
+         trademark of Google LLC. Other names belong to their owners.",
     ),
 ];
 

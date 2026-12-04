@@ -26,7 +26,8 @@ pub fn file_help(app: &App, ui: &mut Ui) {
     ui.add(
         egui::Label::new(
             "A channel list is a text file ending in .m3u or .m3u8, often offered by TV \
-             providers and public channel directories. Each channel in it takes two lines:",
+             providers and public channel directories. Add the file itself, or its web \
+             address. Each channel in it takes two lines:",
         )
         .wrap(),
     );
@@ -73,6 +74,9 @@ fn empty(app: &mut App, ui: &mut Ui) {
                     if primary(ui, &p, "Add a channel list…").clicked() {
                         app.pick_requested = Some(Pick::Channels);
                     }
+                    if secondary(ui, "Add from a web address").clicked() {
+                        app.dialog = Some(Dialog::AddWebList { url: String::new() });
+                    }
                     if secondary(ui, "Add one channel").clicked() {
                         app.dialog = Some(Dialog::add_channel());
                     }
@@ -113,6 +117,7 @@ fn chip(ui: &mut Ui, app: &App, text: &str, selected: bool) -> bool {
 }
 
 enum Action {
+    Favorite(String, bool),
     Watch(usize),
     Set(Vec<String>, bool),
     AskRemove(Vec<String>, String),
@@ -122,7 +127,7 @@ fn channels(app: &mut App, ui: &mut Ui) {
     let p = app.palette;
     let choosing = app.tv_choosing;
     ui.horizontal(|ui| {
-        let room = (ui.available_width() - 300.0).max(60.0);
+        let room = (ui.available_width() - 340.0).max(60.0);
         ui.allocate_ui(vec2(room, 34.0), |ui| {
             ui.set_width(room);
             let title = if choosing { "Choose channels" } else { "Live TV" };
@@ -148,6 +153,12 @@ fn channels(app: &mut App, ui: &mut Ui) {
             {
                 app.dialog = Some(Dialog::add_channel());
             }
+            if IconButton::new(icons::LINK, "Add a channel list from a web address")
+                .show(ui, &p)
+                .clicked()
+            {
+                app.dialog = Some(Dialog::AddWebList { url: String::new() });
+            }
             if IconButton::new(icons::FILE, "Add a channel list (.m3u or .m3u8 file)")
                 .show(ui, &p)
                 .clicked()
@@ -162,20 +173,28 @@ fn channels(app: &mut App, ui: &mut Ui) {
         });
     });
 
-    // Groups from the list, when it names any.
+    // Favorites, then the groups a list names.
     let groups = app.channels.groups(!choosing);
     if !groups.contains(&app.tv_group) {
         app.tv_group.clear();
     }
-    if !groups.is_empty() {
+    let favorites = app.channels.all.iter().any(|c| c.favorite && (c.on || choosing));
+    app.tv_favorites_only &= favorites;
+    if favorites || !groups.is_empty() {
         egui::ScrollArea::horizontal().id_salt("groups").show(ui, |ui| {
             ui.horizontal(|ui| {
-                if chip(ui, app, "All", app.tv_group.is_empty()) {
+                if chip(ui, app, "All", app.tv_group.is_empty() && !app.tv_favorites_only) {
                     app.tv_group.clear();
+                    app.tv_favorites_only = false;
+                }
+                if favorites && chip(ui, app, "Favorites", app.tv_favorites_only) {
+                    app.tv_group.clear();
+                    app.tv_favorites_only = true;
                 }
                 for group in &groups {
                     if chip(ui, app, group, app.tv_group == *group) {
                         app.tv_group = group.clone();
+                        app.tv_favorites_only = false;
                     }
                 }
             });
@@ -187,11 +206,15 @@ fn channels(app: &mut App, ui: &mut Ui) {
     let shown: Vec<usize> = (0..app.channels.all.len())
         .filter(|&i| {
             let c = &app.channels.all[i];
-            (c.on || choosing) && (app.tv_group.is_empty() || c.group == app.tv_group) && c.matches(&needle)
+            (c.on || choosing)
+                && (!app.tv_favorites_only || c.favorite)
+                && (app.tv_group.is_empty() || c.group == app.tv_group)
+                && c.matches(&needle)
         })
         .collect();
     let urls: Vec<String> = shown.iter().map(|&i| app.channels.all[i].url.clone()).collect();
     let mut action = None;
+    let mut update = None;
 
     if choosing {
         let on = app.channels.all.iter().filter(|c| c.on).count();
@@ -230,6 +253,18 @@ fn channels(app: &mut App, ui: &mut Ui) {
                         .filter(|c| c.list == list)
                         .map(|c| c.url.clone())
                         .collect();
+                    let source = app.channels.sources.iter().find(|s| s.list == list);
+                    if let Some(source) = source {
+                        let busy = app.fetching.contains(&source.url);
+                        if ui
+                            .add_enabled(!busy, egui::Button::new(format!("Update “{list}”")))
+                            .on_hover_text(source.url.as_str())
+                            .on_disabled_hover_text("Downloading…")
+                            .clicked()
+                        {
+                            update = Some(source.url.clone());
+                        }
+                    }
                     if ui
                         .button(format!("Remove “{list}” ({})", of_list.len()))
                         .clicked()
@@ -271,6 +306,7 @@ fn channels(app: &mut App, ui: &mut Ui) {
                 }
                 let row = Row {
                     location: &channel.url,
+                    logo: Some(&channel.logo),
                     icon: icons::TV,
                     art: Vec2::splat(38.0),
                     round: false,
@@ -280,7 +316,38 @@ fn channels(app: &mut App, ui: &mut Ui) {
                     current: channel.url == current,
                 };
                 let response = media_row(app, ui, height, row);
+                // The star shows on favorites, and on whatever the pointer is over.
+                let mut starred = false;
+                if channel.favorite || ui.rect_contains_pointer(response.rect) {
+                    let spot = egui::Rect::from_center_size(
+                        response.rect.right_center() - vec2(24.0, 0.0),
+                        Vec2::splat(32.0),
+                    );
+                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(spot));
+                    let (icon, tip) = if channel.favorite {
+                        (icons::STARRED, "Remove from favorites")
+                    } else {
+                        (icons::STAR, "Add to favorites")
+                    };
+                    starred = IconButton::new(icon, tip)
+                        .size(32.0)
+                        .active(channel.favorite)
+                        .show(&mut child, &p)
+                        .clicked();
+                    if starred {
+                        action = Some(Action::Favorite(channel.url.clone(), !channel.favorite));
+                    }
+                }
                 response.context_menu(|ui| {
+                    let text = if channel.favorite {
+                        "Remove from favorites"
+                    } else {
+                        "Add to favorites"
+                    };
+                    if ui.button(text).clicked() {
+                        action = Some(Action::Favorite(channel.url.clone(), !channel.favorite));
+                        ui.close();
+                    }
                     if ui.button("Watch").clicked() {
                         action = Some(Action::Watch(at));
                         ui.close();
@@ -295,13 +362,20 @@ fn channels(app: &mut App, ui: &mut Ui) {
                         ui.close();
                     }
                 });
-                if response.clicked() {
+                if response.clicked() && !starred {
                     action = Some(Action::Watch(at));
                 }
             }
         });
 
+    if let Some(url) = update {
+        app.fetch_list(&url);
+    }
     match action {
+        Some(Action::Favorite(url, on)) => {
+            app.channels.set_favorite(&url, on);
+            app.channels_changed();
+        }
         Some(Action::Watch(at)) => app.tune(urls, at),
         Some(Action::Set(urls, on)) => {
             app.channels.set_on(&urls, on);

@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, ViewportCommand};
 
+use fireside_core::cast;
+
 use crate::app::{App, Dialog, LegalDoc, LegalTab, MusicTab, Page};
 
 pub struct SelfTest {
@@ -32,6 +34,12 @@ enum Step {
     Channels,
     Choosing(bool),
     Tune(usize),
+    WebList,
+    Favorite(usize),
+    Mini,
+    Song,
+    Cast,
+    StopCast,
     Next,
     Dialog,
     LiveTvOff,
@@ -101,6 +109,10 @@ impl SelfTest {
             (0.8, Step::Shot("tv-empty")),
             (0.2, Step::Channels),
             (0.8, Step::Shot("tv")),
+            (0.2, Step::WebList),
+            (2.0, Step::Favorite(0)),
+            (0.2, Step::Favorite(2)),
+            (1.5, Step::Shot("tv-logos")),
             (0.2, Step::Choosing(true)),
             (0.8, Step::Shot("tv-choose")),
             (0.2, Step::Choosing(false)),
@@ -110,6 +122,23 @@ impl SelfTest {
             (0.2, Step::Next),
             (3.0, Step::Note("a dead channel")),
             (0.2, Step::Shot("tv-dead")),
+            (0.2, Step::Tune(0)),
+            (2.5, Step::Mini),
+            (1.5, Step::Note("mini player")),
+            (0.2, Step::Shot("mini-video")),
+            (0.2, Step::Mini),
+            (0.8, Step::Song),
+            (1.5, Step::Mini),
+            (1.5, Step::Shot("mini-song")),
+            (0.2, Step::Mini),
+            (0.8, Step::Cast),
+            (5.0, Step::Note("casting")),
+            (0.2, Step::Go(Page::Playing)),
+            (0.8, Step::Shot("casting")),
+            (0.2, Step::Go(Page::Home)),
+            (0.8, Step::Shot("casting-bar")),
+            (0.2, Step::StopCast),
+            (1.0, Step::Note("cast stopped")),
             (0.2, Step::Go(Page::Home)),
             (0.3, Step::Dialog),
             (0.8, Step::Shot("settings")),
@@ -219,6 +248,34 @@ impl SelfTest {
                     .collect();
                 app.tune(lineup, at);
             }
+            Step::WebList => {
+                if let Ok(url) = std::env::var("FIRESIDE_SELFTEST_LIST_URL") {
+                    app.fetch_list(&url);
+                }
+            }
+            Step::Favorite(at) => {
+                if let Some(url) = app.channels.all.get(at).map(|c| c.url.clone()) {
+                    app.channels.set_favorite(&url, true);
+                    app.channels_changed();
+                }
+            }
+            Step::Mini => app.toggle_mini(ctx),
+            Step::Song => {
+                if let Ok(song) = std::env::var("FIRESIDE_SELFTEST_SONG") {
+                    app.play(&[song], 0, true);
+                }
+            }
+            Step::Cast => {
+                let device = std::env::var("FIRESIDE_SELFTEST_TV")
+                    .ok()
+                    .and_then(|a| cast::dlna_at(&a));
+                if let Some(device) = device {
+                    app.devices = vec![device.clone()];
+                    app.looked_for_devices = true;
+                    app.start_cast(device);
+                }
+            }
+            Step::StopCast => app.stop_cast(true),
             Step::Next => {
                 if let Some(player) = &mut app.player {
                     player.next();
@@ -261,7 +318,10 @@ impl SelfTest {
                     .as_ref()
                     .map(|l| (l.songs.len(), l.albums.len(), l.artists.len()));
                 self.report.push(format!(
-                    "{line}\n    pictures={pictures} making={making} songs/albums/artists={library:?}"
+                    "{line}\n    pictures={pictures} making={making} songs/albums/artists={library:?}\n    mini={} cast={:?} channels={}",
+                    app.mini.is_some(),
+                    app.cast.as_ref().map(|c| (c.report.state, c.report.position.round())),
+                    app.channels.all.len()
                 ));
             }
             Step::Shot(name) => {

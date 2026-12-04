@@ -4,9 +4,9 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{self, CornerRadius, Popup, PopupCloseBehavior, Response, Sense, Stroke, Ui, Vec2, vec2};
 use fireside_core::settings::EQ_FREQUENCIES;
-use sedge_theme::Palette;
+use sedge_theme::{Palette, icons};
 
-use super::widgets::{fade, section};
+use super::widgets::{IconButton, fade, section};
 use crate::app::{App, Dialog, Page, Pick, Sleep};
 
 /// Shows `content` in a popup that opens from `button` and stays while it's used.
@@ -273,6 +273,62 @@ pub fn sleep(app: &mut App, ui: &mut Ui) {
     {
         app.set_sleep(Some(Sleep::EndOfItem));
         ui.close();
+    }
+}
+
+pub fn cast(app: &mut App, ui: &mut Ui) {
+    let p = app.palette;
+    ui.set_width(290.0);
+    if !app.looked_for_devices {
+        app.find_devices();
+    }
+    ui.horizontal(|ui| {
+        section(ui, &p, "Play on a TV or speaker");
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if app.looking_for_devices {
+                ui.spinner();
+            } else if IconButton::new(icons::REFRESH, "Search again")
+                .size(28.0)
+                .show(ui, &p)
+                .clicked()
+            {
+                app.find_devices();
+            }
+        });
+    });
+    if let Some(cast) = &app.cast {
+        ui.label(egui::RichText::new(format!("Playing on {}", cast.session.device.name)).color(p.accent));
+        if ui.button("Stop casting").clicked() {
+            app.stop_cast(true);
+            ui.close();
+        }
+        ui.separator();
+    }
+    let playing = app.cast.as_ref().map(|c| c.session.device.clone());
+    let mut chosen = None;
+    for device in &app.devices {
+        let text = format!("{}\n{}", device.name, device.describe());
+        if ui
+            .selectable_label(playing.as_ref() == Some(device), text)
+            .clicked()
+        {
+            chosen = Some(device.clone());
+        }
+    }
+    if let Some(device) = chosen {
+        app.start_cast(device);
+        ui.close();
+    }
+    let hint = if app.looking_for_devices {
+        "Looking on your network…"
+    } else if app.devices.is_empty() {
+        "Nothing found. Make sure the TV is on and on the same network. If this computer has a \
+         firewall, allow connections from your local network."
+    } else {
+        ""
+    };
+    if !hint.is_empty() {
+        ui.add(egui::Label::new(egui::RichText::new(hint).size(12.0).color(p.muted)).wrap());
     }
 }
 

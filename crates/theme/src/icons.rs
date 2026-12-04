@@ -205,6 +205,17 @@ icon!(
     r##"<path d="m4 7 1.8 1.8L9 5.5M4 16.5l1.8 1.8L9 15M13 7h7M13 17h7"/>"##
 );
 
+icon!(
+    CAST,
+    "cast",
+    r##"<path d="M4 8V6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v11a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M4 12a7 7 0 0 1 7 7M4 15.5A3.5 3.5 0 0 1 7.5 19"/><circle cx="4.5" cy="18.5" r="0.6" fill="white"/>"##
+);
+icon!(
+    MINI,
+    "mini",
+    r##"<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><rect x="11.5" y="11.5" width="6.5" height="5" rx="1" fill="white"/>"##
+);
+
 impl Icon {
     pub fn image(self, size: f32, color: Color32) -> Image<'static> {
         Image::from_bytes(self.uri, self.svg.as_bytes())

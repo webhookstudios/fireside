@@ -10,7 +10,9 @@ use std::sync::{Arc, Condvar, Mutex};
 use eframe::egui::{self, ColorImage, TextureHandle, TextureOptions};
 use fireside_core::{art, media};
 
-const WORKERS: usize = 2;
+const WORKERS: usize = 3;
+/// Marks a request for a channel logo: this, its address, `\u{1}`, the stream's.
+const LOGO: &str = "logo\u{1}";
 const MAX_WAITING: usize = 200;
 const MAX_TEXTURES: usize = 400;
 
@@ -47,7 +49,11 @@ impl Thumbs {
                             }
                         }
                     };
-                    let image = art::picture(Path::new(&location), &cache)
+                    let kept = match location.strip_prefix(LOGO).and_then(|l| l.split_once('\u{1}')) {
+                        Some((logo, stream)) => art::logo(logo, stream, &cache),
+                        None => art::picture(Path::new(&location), &cache),
+                    };
+                    let image = kept
                         .and_then(|kept| art::pixels(&kept))
                         .map(|(w, h, rgba)| ColorImage::from_rgba_unmultiplied([w, h], &rgba));
                     if sender.send((location, image)).is_err() {
@@ -68,6 +74,18 @@ impl Thumbs {
     /// The picture for a local file or folder if it's ready. Otherwise it's asked for,
     /// and a repaint follows when it arrives.
     pub fn get(&mut self, location: &str) -> Option<TextureHandle> {
+        if location.is_empty() || media::is_stream(location) {
+            return None;
+        }
+        self.request(location)
+    }
+
+    /// A channel's logo, fetched from the web the first time.
+    pub fn logo(&mut self, logo: &str, stream: &str) -> Option<TextureHandle> {
+        self.request(&format!("{LOGO}{logo}\u{1}{stream}"))
+    }
+
+    fn request(&mut self, location: &str) -> Option<TextureHandle> {
         match self.entries.get_mut(location) {
             Some(Entry::Ready(texture, used)) => {
                 *used = self.frame;
@@ -75,9 +93,6 @@ impl Thumbs {
             }
             Some(_) => None,
             None => {
-                if location.is_empty() || media::is_stream(location) {
-                    return None;
-                }
                 self.entries.insert(location.to_string(), Entry::Waiting);
                 let (jobs, ready) = &*self.queue;
                 let mut jobs = jobs.lock().unwrap_or_else(|e| e.into_inner());

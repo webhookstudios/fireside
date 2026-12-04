@@ -12,7 +12,7 @@ use image::{DynamicImage, ImageReader, Limits};
 use lofty::prelude::TaggedFileExt;
 
 use crate::media::{self, Kind};
-use crate::{music, store};
+use crate::{music, net, store};
 
 /// The longest side of a kept picture.
 const SIZE: u32 = 384;
@@ -191,6 +191,43 @@ pub fn picture(path: &Path, cache: &Path) -> Option<PathBuf> {
     made
 }
 
+/// A channel's logo, fetched once and kept. A list can't use this to poke at the
+/// person's own network: a logo there is only fetched if the channel is on that machine
+/// too.
+pub fn logo(url: &str, stream: &str, cache: &Path) -> Option<PathBuf> {
+    let name = format!("logo-{:016x}", hash(&[url.as_bytes()]));
+    let kept = cache.join(format!("{name}.png"));
+    if kept.exists() {
+        return Some(kept);
+    }
+    let none = cache.join(format!("{name}.none"));
+    let failed_lately = fs::metadata(&none).and_then(|m| m.modified()).is_ok_and(|t| {
+        t.elapsed()
+            .is_ok_and(|age| age < Duration::from_secs(24 * 60 * 60))
+    });
+    if failed_lately {
+        return None;
+    }
+    let own = net::host(stream);
+    let allowed = |u: &str| net::host(u).is_some_and(|h| !net::is_private(&h) || Some(&h) == own.as_ref());
+    let made = net::get_checked(url, 2 * 1024 * 1024, PATIENCE, allowed)
+        .ok()
+        .and_then(|bytes| std::panic::catch_unwind(move || decode(&bytes)).ok().flatten())
+        .and_then(|image| {
+            let mut bytes = Vec::new();
+            image
+                .thumbnail(128, 128)
+                .write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png)
+                .ok()?;
+            store::write(&kept, &bytes).ok()?;
+            Some(kept.clone())
+        });
+    if made.is_none() {
+        let _ = store::write(&none, b"");
+    }
+    made
+}
+
 /// Loads a kept picture as `(width, height, rgba)`.
 pub fn pixels(kept: &Path) -> Option<(usize, usize, Vec<u8>)> {
     let image = decode_file(kept)?.to_rgba8();
@@ -229,6 +266,27 @@ mod tests {
         assert_eq!(picture(&other.join("song.mp3"), &cache), Some(kept));
         assert!(picture(&other, &cache).is_some());
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn logos_come_only_from_where_they_may() {
+        let mut png = Vec::new();
+        DynamicImage::new_rgba8(300, 150)
+            .write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png)
+            .unwrap();
+        let server = crate::net::testserver::serve(move |path, _| match path {
+            "/logo.png" => (200, vec![], png.clone()),
+            _ => (200, vec![], b"not a picture".to_vec()),
+        });
+        let cache = temp("logo");
+        let url = format!("{server}/logo.png");
+        // A far-off channel may not make Fireside fetch from this computer.
+        assert_eq!(logo(&url, "https://tv.example.org/live", &cache), None);
+        fs::remove_dir_all(&cache).unwrap();
+        let kept = logo(&url, &format!("{server}/live"), &cache).unwrap();
+        assert_eq!(pixels(&kept).map(|p| (p.0, p.1)), Some((128, 64)));
+        assert_eq!(logo(&format!("{server}/other"), &url, &cache), None);
+        fs::remove_dir_all(&cache).unwrap();
     }
 
     #[test]

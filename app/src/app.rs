@@ -7,6 +7,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use eframe::egui::{self, ViewportCommand};
 use eframe::glow;
+use fireside_core::cast::{Command, Device};
 use fireside_core::history::History;
 use fireside_core::media::{self, Kind};
 use fireside_core::mpv::Error;
@@ -14,13 +15,15 @@ use fireside_core::music;
 use fireside_core::paths::{self, Paths};
 use fireside_core::player::{Output, Player};
 use fireside_core::settings::Settings;
-use fireside_core::tv::Channels;
-use fireside_core::{import, library, playlist, store};
+use fireside_core::tv::{self, Channels, Imported};
+use fireside_core::{art, import, library, net, playlist, store};
 use sedge_theme::{Palette, icons};
 
 use crate::install;
+use crate::media_keys::{MediaCommand, MediaKeys, NowPlaying, Playback, file_address};
 use crate::selftest::SelfTest;
 use crate::thumbs::Thumbs;
+use crate::transport::Casting;
 use crate::ui;
 use crate::video::Video;
 
@@ -44,6 +47,15 @@ impl Page {
         matches!(self, Page::Music | Page::Album(_) | Page::Artist(_))
     }
 }
+
+/// What to put back when the mini player closes.
+pub struct Mini {
+    size: egui::Vec2,
+    maximized: bool,
+}
+
+/// The smallest the full window goes.
+pub const SMALLEST: egui::Vec2 = egui::vec2(480.0, 340.0);
 
 /// Installing the missing playback library from inside the app.
 #[derive(Debug, Clone, PartialEq)]
@@ -96,6 +108,9 @@ pub enum Dialog {
     Shortcuts,
     Settings,
     ClearHistory,
+    AddWebList {
+        url: String,
+    },
     AddChannel {
         name: String,
         url: String,
@@ -131,7 +146,11 @@ pub enum Sleep {
     EndOfItem,
 }
 
-enum Message {
+pub enum Message {
+    Devices(Vec<Device>),
+    ListFetched(String, Result<Vec<u8>, String>),
+    /// A cover or frame for what's on, for the system's media controls.
+    NowArt(String, Option<PathBuf>),
     Picked(Pick, Vec<String>),
     Listed(u64, Contents),
     MusicProgress(usize, usize),
@@ -186,7 +205,7 @@ pub struct App {
     sleep_item: Option<usize>,
     pub audio_only: bool,
     pub shuffled: bool,
-    sender: Sender<Message>,
+    pub sender: Sender<Message>,
     receiver: Receiver<Message>,
     picking: bool,
     pub pick_requested: Option<Pick>,
@@ -195,7 +214,21 @@ pub struct App {
     /// Asks the header to open the main menu, for the self-test.
     pub open_menu: bool,
     pub selftest: Option<SelfTest>,
-    repaint: egui::Context,
+    pub repaint: egui::Context,
+    pub cast: Option<Casting>,
+    pub devices: Vec<Device>,
+    pub looking_for_devices: bool,
+    pub looked_for_devices: bool,
+    pub mini: Option<Mini>,
+    media: Option<MediaKeys>,
+    media_tried: bool,
+    /// The item `now_art` belongs to.
+    art_for: String,
+    now_art: Option<String>,
+    /// Web lists being downloaded.
+    pub fetching: Vec<String>,
+    /// Live TV is showing only favorite channels.
+    pub tv_favorites_only: bool,
 }
 
 impl App {
@@ -242,6 +275,17 @@ impl App {
 
         let channels = Channels::load(&paths.channels);
         let mut app = App {
+            cast: None,
+            devices: Vec::new(),
+            looking_for_devices: false,
+            looked_for_devices: false,
+            mini: None,
+            media: None,
+            media_tried: false,
+            art_for: String::new(),
+            now_art: None,
+            fetching: Vec::new(),
+            tv_favorites_only: false,
             setup: if missing && install::possible() {
                 Setup::Ready
             } else {
@@ -410,8 +454,18 @@ impl App {
         });
     }
 
-    /// "Artist · Album" for a song in the library.
+    /// "Artist · Album" for a song, from the library or else what the player read.
     pub fn credit(&self, location: &str) -> String {
+        if let Some(status) = self.player.as_ref().map(|p| &p.status)
+            && status.location == location
+            && !status.artist.is_empty()
+        {
+            let parts: Vec<&str> = [status.artist.as_str(), status.album.as_str()]
+                .into_iter()
+                .filter(|p| !p.is_empty())
+                .collect();
+            return parts.join(" · ");
+        }
         let song = self
             .music
             .iter()
@@ -444,18 +498,181 @@ impl App {
         }
     }
 
-    pub fn import_channels(&mut self, path: &std::path::Path) {
-        match self.channels.import(path) {
+    /// Saves what an import brought in and says how it went.
+    fn imported(&mut self, result: Result<Imported, String>) {
+        match result {
             Ok(found) => {
                 self.channels_changed();
-                let s = if found.added == 1 { "" } else { "s" };
-                self.notify(match (found.added, found.already_there) {
-                    (0, _) => "Those channels were already in your list.".to_string(),
-                    (added, 0) => format!("Added {added} channel{s}."),
-                    (added, there) => format!("Added {added} channel{s}; {there} were already there."),
-                });
+                let count = |n: usize| format!("{n} channel{}", if n == 1 { "" } else { "s" });
+                let mut text = if found.added > 0 {
+                    format!("Added {}.", count(found.added))
+                } else {
+                    "No new channels.".to_string()
+                };
+                if found.already_there > 0 {
+                    text.push_str(&format!(" {} already there.", found.already_there));
+                }
+                if found.removed > 0 {
+                    text.push_str(&format!(" Removed {} no longer listed.", count(found.removed)));
+                }
+                self.notify(text);
             }
             Err(why) => self.notify(why),
+        }
+    }
+
+    pub fn import_channels(&mut self, path: &std::path::Path) {
+        let result = self.channels.import(path);
+        self.imported(result);
+    }
+
+    /// Downloads the channel list at a web address. Returns false if it isn't one.
+    pub fn fetch_list(&mut self, url: &str) -> bool {
+        let url = url.trim().to_string();
+        if !net::is_web(&url) {
+            self.notify("A list's web address starts with http:// or https://.");
+            return false;
+        }
+        if !self.fetching.contains(&url) {
+            self.fetching.push(url.clone());
+            self.notify("Downloading the channel list…");
+            let (sender, ctx) = (self.sender.clone(), self.repaint.clone());
+            std::thread::spawn(move || {
+                let result = tv::download(&url);
+                let _ = sender.send(Message::ListFetched(url, result));
+                ctx.request_repaint();
+            });
+        }
+        true
+    }
+
+    pub fn toggle_mini(&mut self, ctx: &egui::Context) {
+        if self.mini.is_some() {
+            self.leave_mini(ctx);
+        } else {
+            self.enter_mini(ctx);
+        }
+    }
+
+    fn enter_mini(&mut self, ctx: &egui::Context) {
+        let Some(status) = self.player.as_ref().map(|p| &p.status) else {
+            return;
+        };
+        if !status.loaded() && status.queue.is_empty() {
+            self.notify("Play something first, then open the mini player.");
+            return;
+        }
+        let video = status.has_video() && !self.audio_only && self.cast.is_none();
+        let (size, maximized) = ctx.input(|i| {
+            let view = i.viewport();
+            (
+                view.inner_rect.map_or(egui::vec2(1100.0, 680.0), |r| r.size()),
+                view.maximized.unwrap_or(false),
+            )
+        });
+        let small = if video {
+            egui::vec2(420.0, 236.0)
+        } else {
+            egui::vec2(400.0, 116.0)
+        };
+        ctx.send_viewport_cmd(ViewportCommand::Fullscreen(false));
+        ctx.send_viewport_cmd(ViewportCommand::Maximized(false));
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(egui::vec2(300.0, 100.0)));
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(small));
+        ctx.send_viewport_cmd(ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop));
+        self.dialog = None;
+        self.mini = Some(Mini { size, maximized });
+    }
+
+    pub fn leave_mini(&mut self, ctx: &egui::Context) {
+        let Some(mini) = self.mini.take() else { return };
+        ctx.send_viewport_cmd(ViewportCommand::WindowLevel(egui::WindowLevel::Normal));
+        ctx.send_viewport_cmd(ViewportCommand::MinInnerSize(SMALLEST));
+        ctx.send_viewport_cmd(ViewportCommand::InnerSize(mini.size));
+        ctx.send_viewport_cmd(ViewportCommand::Maximized(mini.maximized));
+    }
+
+    fn now_playing(&mut self) -> NowPlaying {
+        let location = match &self.player {
+            Some(p) if p.status.loaded() => p.status.location.clone(),
+            _ => String::new(),
+        };
+        if location != self.art_for {
+            self.art_for = location.clone();
+            self.now_art = None;
+            if !location.is_empty() && !media::is_stream(&location) {
+                let (sender, ctx) = (self.sender.clone(), self.repaint.clone());
+                let cache = self.paths.cache.join("pictures");
+                std::thread::spawn(move || {
+                    let kept = art::picture(std::path::Path::new(&location), &cache);
+                    let _ = sender.send(Message::NowArt(location, kept));
+                    ctx.request_repaint();
+                });
+            }
+        }
+        let now = self.now();
+        let volume = self.level().0;
+        let Some(player) = &self.player else {
+            return NowPlaying::default();
+        };
+        let status = &player.status;
+        if !status.loaded() && !player.is_tuned() {
+            return NowPlaying {
+                volume,
+                ..NowPlaying::default()
+            };
+        }
+        NowPlaying {
+            playback: if now.paused {
+                Playback::Paused
+            } else {
+                Playback::Playing
+            },
+            title: status.heading(),
+            artist: status.artist.clone(),
+            album: status.album.clone(),
+            location: status.location.clone(),
+            art: self.now_art.clone(),
+            duration: if player.is_tuned() { 0.0 } else { now.duration },
+            position: now.position,
+            volume,
+            can_next: player.has_next(),
+            can_previous: status.loaded() || player.is_tuned(),
+        }
+    }
+
+    fn media_command(&mut self, command: MediaCommand, ctx: &egui::Context) {
+        match command {
+            MediaCommand::Play => self.set_playing(true),
+            MediaCommand::Pause => self.set_playing(false),
+            MediaCommand::Toggle => self.toggle_play(),
+            MediaCommand::Next => self.next_item(),
+            MediaCommand::Previous => self.previous_item(),
+            MediaCommand::Stop => self.stop_all(),
+            MediaCommand::SeekBy(by) => self.skip(by),
+            MediaCommand::SeekTo(to) => self.seek_to(to),
+            MediaCommand::Volume(level) => self.set_volume(level),
+            MediaCommand::Raise => ctx.send_viewport_cmd(ViewportCommand::Focus),
+            MediaCommand::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
+        }
+    }
+
+    fn run_media_keys(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        if !self.media_tried {
+            self.media_tried = true;
+            if self.player.is_some() {
+                let wake = ctx.clone();
+                self.media = MediaKeys::new(frame, move || wake.request_repaint());
+            }
+        }
+        while let Some(command) = self.media.as_mut().and_then(MediaKeys::command) {
+            self.media_command(command, ctx);
+        }
+        if self.media.is_some() {
+            let now = self.now_playing();
+            if let Some(media) = &mut self.media {
+                media.update(&now);
+            }
         }
     }
 
@@ -644,20 +861,28 @@ impl App {
     }
 
     pub fn set_volume(&mut self, volume: f64) {
-        if let Some(player) = &mut self.player {
-            player.set_volume(volume);
-            player.set_muted(false);
-            self.settings.volume = player.status.volume;
-            self.settings.muted = false;
-            self.volume_shown_until = Instant::now() + Duration::from_millis(900);
+        let Some(player) = &mut self.player else { return };
+        self.settings.volume = volume.clamp(0.0, 1.0);
+        self.settings.muted = false;
+        player.set_volume(self.settings.volume);
+        match &self.cast {
+            // This computer stays silent while the TV plays.
+            Some(cast) => cast.session.send(Command::Volume(self.settings.volume)),
+            None => player.set_muted(false),
         }
+        self.volume_shown_until = Instant::now() + Duration::from_millis(900);
     }
 
     pub fn toggle_mute(&mut self) {
-        if let Some(player) = &mut self.player {
-            let muted = !player.status.muted;
-            player.set_muted(muted);
-            self.settings.muted = muted;
+        let muted = !self.level().1;
+        self.settings.muted = muted;
+        match (&self.cast, &mut self.player) {
+            (Some(cast), _) => {
+                cast.session
+                    .send(Command::Volume(if muted { 0.0 } else { self.settings.volume }))
+            }
+            (None, Some(player)) => player.set_muted(muted),
+            (None, None) => {}
         }
     }
 
@@ -721,7 +946,7 @@ impl App {
             }
         };
         if done {
-            player.set_paused(true);
+            self.set_playing(false);
             self.set_sleep(None);
             self.notify("The sleep timer stopped playback.");
         }
@@ -801,6 +1026,20 @@ impl App {
                     Ok(()) => self.repaint.send_viewport_cmd(ViewportCommand::Close),
                     Err(why) => self.setup = Setup::Failed(why),
                 },
+                Message::Devices(found) => {
+                    self.devices = found;
+                    self.looking_for_devices = false;
+                }
+                Message::ListFetched(url, result) => {
+                    self.fetching.retain(|u| *u != url);
+                    let result = result.and_then(|bytes| self.channels.import_web(&url, &bytes));
+                    self.imported(result);
+                }
+                Message::NowArt(location, kept) => {
+                    if location == self.art_for {
+                        self.now_art = kept.map(|k| file_address(&k));
+                    }
+                }
                 Message::Picked(pick, files) => {
                     self.picking = false;
                     let Some(first) = files.first() else { continue };
@@ -971,6 +1210,8 @@ impl eframe::App for App {
             }
         }
         self.drops(ctx);
+        self.run_cast();
+        self.run_media_keys(ctx, frame);
         if !self.settings.live_tv && self.page == Page::LiveTv {
             self.go(Page::Home);
         }
@@ -1006,6 +1247,13 @@ impl eframe::App for App {
     }
 
     fn on_exit(&mut self, gl: Option<&glow::Context>) {
+        if let Some(cast) = self.cast.take() {
+            // Remember where the TV had got to, and tell it to stop.
+            if let Some(player) = &mut self.player {
+                player.status.position = cast.report.position.max(player.status.position);
+            }
+            cast.session.finish();
+        }
         if let Some(player) = &mut self.player {
             player.remember();
         }

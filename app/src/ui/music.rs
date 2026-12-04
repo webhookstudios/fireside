@@ -247,6 +247,7 @@ pub fn main(app: &mut App, ui: &mut Ui) {
                             .collect();
                         let row = Row {
                             location: &song.location,
+                            logo: None,
                             icon: icons::MUSIC,
                             art: Vec2::splat(38.0),
                             round: false,
@@ -302,6 +303,7 @@ pub fn main(app: &mut App, ui: &mut Ui) {
                         );
                         let row = Row {
                             location: &library.songs[artist.songs[0]].location,
+                            logo: None,
                             icon: icons::MUSIC,
                             art: Vec2::splat(40.0),
                             round: true,
@@ -435,6 +437,7 @@ pub fn album(app: &mut App, ui: &mut Ui, key: &str) {
                         note.retain(|n| !n.is_empty());
                         let row = Row {
                             location: &song.location,
+                            logo: None,
                             icon: icons::MUSIC,
                             art: Vec2::ZERO,
                             round: false,

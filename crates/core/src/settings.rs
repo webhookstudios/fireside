@@ -28,6 +28,8 @@ pub struct Settings {
     pub folder_view: String,
     /// Whether Live TV is offered at all.
     pub live_tv: bool,
+    /// Whether channel logos named in lists are downloaded.
+    pub channel_logos: bool,
     pub eq_on: bool,
     pub eq_bands: [f64; 10],
 }
@@ -50,6 +52,7 @@ impl Default for Settings {
             favorites: Vec::new(),
             folder_view: "grid".into(),
             live_tv: true,
+            channel_logos: true,
             eq_on: false,
             eq_bands: [0.0; 10],
         }

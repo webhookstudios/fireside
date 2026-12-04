@@ -5,8 +5,10 @@
 
 mod app;
 mod install;
+mod media_keys;
 mod selftest;
 mod thumbs;
+mod transport;
 mod ui;
 mod video;
 
@@ -50,7 +52,7 @@ fn main() -> eframe::Result {
             .with_title("Fireside")
             .with_app_id(APP_ID)
             .with_inner_size([1100.0, 680.0])
-            .with_min_inner_size([480.0, 340.0]),
+            .with_min_inner_size(app::SMALLEST),
         renderer: eframe::Renderer::Glow,
         ..Default::default()
     };

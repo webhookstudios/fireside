@@ -4,8 +4,8 @@ The rewrite of Fireside, the media player, in Rust, so one app can run on Linux,
 Windows. It's an early build (2.0.0-alpha.1). The released Fireside in `../fireside` is
 unchanged. This one is also called Fireside and replaces it once it's finished.
 
-**Tested so far:** Linux only (Ubuntu 26.04, GNOME on Wayland). The code has no Linux-only
-parts in the player or the interface, but it hasn't been built on a Mac or on Windows yet.
+**Tested so far:** Linux (Ubuntu 26.04, GNOME on Wayland). The build check also compiles it
+and runs the unit tests on macOS and Windows, but it hasn't been used on either.
 
 ## Install (no terminal)
 
@@ -27,7 +27,7 @@ the plan is to ship the library inside the app, so nothing is downloaded afterwa
 | Folder | What it is |
 | --- | --- |
 | `app/` | The window: pages, control bars, menus, and video drawn with OpenGL (egui) |
-| `crates/core/` | Everything that isn't drawing: player, queue, folders, music, pictures, channels, settings |
+| `crates/core/` | Everything that isn't drawing: player, queue, folders, music, pictures, channels, casting, settings |
 | `crates/mpv/` | A small safe layer over libmpv, loaded when the app starts |
 | `crates/theme/` | The Sedge look: the shared 12 themes and 10 accents, fonts and icons |
 | `tools/licenses.py` | Regenerates the library license list shown in the app |
@@ -63,8 +63,21 @@ Fireside comes with no channels. People add their own:
 - **One channel at a time**: a name and its stream address (`https://`, `http://`,
   `rtsp://`, `rtmp://` and a few others).
 
-Channels can be switched on and off, removed one at a time or a whole list at once, and
-Live TV can be turned off altogether in Settings.
+A list can also be added by its web address, and fetched again with **Update**. Channels can
+be marked as favorites, switched on and off, and removed one at a time or a whole list at
+once. Logos named in a list are downloaded (this can be turned off), and Live TV can be
+turned off altogether in Settings.
+
+## Casting, mini player and media keys
+
+- **Casting** sends what's playing to a DLNA / UPnP TV or speaker, or to a Chromecast, on the
+  same network. A file on this computer is shared with that device only, at a random address,
+  while casting. If a firewall is on, allow connections from your local network. It has been
+  tested against stand-ins, not yet on a real TV.
+- **Mini player** (Ctrl+M): a small window with the picture or cover art. On Linux, right-click
+  its title bar and choose Always on Top to keep it above other windows.
+- **Media keys** and the system's media controls: MPRIS on Linux (tested); the Windows and
+  macOS controls are built but untried.
 
 ## Where it stands
 
@@ -72,17 +85,16 @@ Live TV can be turned off altogether in Settings.
 videos and folders as a grid of thumbnails or a list; music by song, album and artist with
 cover art; favorites and saved playlists; continue watching and recent; resume; subtitles
 with timing; audio tracks; speed; frame step; equalizer; picture adjustments; snapshots; play
-as audio; sleep timer; gapless audio (mpv's); drag and drop; your own Live TV channels;
-themes and accents; Settings; Legal & privacy.
+as audio; sleep timer; gapless audio (mpv's); drag and drop; your own Live TV channels with
+logos and favorites; casting; mini player; media keys; themes and accents; Settings; Legal &
+privacy.
 
-**Not ported yet:** casting; mini player; media keys and system media controls; control bar
-styles and the other appearance settings; equalizer presets; channel logos and favorite
-channels; adding a channel list straight from a web address; one window per person;
-installers for macOS and Windows.
+**Not ported yet:** control bar styles and the other appearance settings; equalizer presets;
+one window per person; installers for macOS and Windows.
 
-**Before sharing the package:** the app is GPL, so this source has to be published where
-people can get it. The wording under Legal & privacy (`app/src/ui/legal.rs`) is a
-plain-language draft and hasn't had a legal review.
+**Before sharing the package:** the app is GPL, so this source has to be published where the
+people who get it can reach it. The wording under Legal & privacy (`app/src/ui/legal.rs`) is
+a plain-language draft and hasn't had a legal review.
 
 ## Tests
 
@@ -99,7 +111,9 @@ FIRESIDE_TEST_MEDIA=/path/to/folder cargo test -p fireside-core --test playback 
 
 `FIRESIDE_SELFTEST=/path/for/pictures` makes the app visit its pages, save a picture of each
 and quit; add `FIRESIDE_SELFTEST_MEDIA=/path/to/video` to play something on the way and
-`FIRESIDE_SELFTEST_CHANNELS=/path/to/list.m3u` to try Live TV. Use it
+`FIRESIDE_SELFTEST_CHANNELS=/path/to/list.m3u` to try Live TV (also
+`FIRESIDE_SELFTEST_LIST_URL`, `FIRESIDE_SELFTEST_SONG` and `FIRESIDE_SELFTEST_TV`, the
+description address of a DLNA TV). Use it
 with `FIRESIDE_PROFILE_DIR` so your own data isn't touched.
 
 ## License
