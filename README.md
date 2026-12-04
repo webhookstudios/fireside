@@ -18,7 +18,7 @@ Every installer brings playback with it or pulls it in, so nobody needs a termin
 | macOS on Apple silicon | `.dmg` | inside the app |
 
 The **Installers** workflow on GitHub (Actions › Installers › Run workflow) builds all
-three, installs each and checks that it plays. A `.deb` can also be made here with
+three, or one you choose, and checks that each copy plays. A `.deb` can also be made here with
 `./build-deb.sh`; one built on this PC needs Ubuntu 26.04 or newer. It upgrades the earlier
 (1.x) Fireside package; to go back, install that package again.
 

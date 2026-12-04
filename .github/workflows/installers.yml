@@ -1,14 +1,22 @@
 # Builds the installers, and proves each installed copy can play. Run by hand (Actions >
 # Installers > Run workflow); macOS minutes are the costly ones.
 name: Installers
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Which system to build
+        type: choice
+        default: all
+        options: [all, windows, macos, linux]
 
 concurrency:
-  group: installers-${{ github.ref }}
+  group: installers-${{ github.ref }}-${{ inputs.only }}
   cancel-in-progress: true
 
 jobs:
   windows:
+    if: inputs.only == 'all' || inputs.only == 'windows'
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -52,8 +60,9 @@ jobs:
             dist/*-windows-portable.zip
 
   macos:
-    # A named release: the app runs on this version of macOS and newer.
-    runs-on: macos-15
+    if: inputs.only == 'all' || inputs.only == 'macos'
+    # The app runs on the macOS release it was built on, and newer.
+    runs-on: macos-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -62,8 +71,9 @@ jobs:
       - run: ./packaging/macos.sh
       - name: Play something with Homebrew out of reach
         run: |
-          sandbox-exec -p '(version 1)(allow default)(deny file-read* (subpath "/opt/homebrew"))' \
-            dist/Fireside.app/Contents/MacOS/fireside --self-check
+          brew="$(brew --prefix)"
+          rules="(version 1)(allow default)(deny file-read* (subpath \"$brew/Cellar\") (subpath \"$brew/opt\") (subpath \"$brew/lib\"))"
+          sandbox-exec -p "$rules" dist/Fireside.app/Contents/MacOS/fireside --self-check
           codesign --verify --deep --strict dist/Fireside.app
       - uses: actions/upload-artifact@v4
         with:
@@ -71,6 +81,7 @@ jobs:
           path: dist/*.dmg
 
   linux:
+    if: inputs.only == 'all' || inputs.only == 'linux'
     # Built on an older release so the package installs there and on newer ones.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
