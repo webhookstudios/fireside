@@ -1,0 +1,85 @@
+# Builds the installers, and proves each installed copy can play. Run by hand (Actions >
+# Installers > Run workflow); macOS minutes are the costly ones.
+name: Installers
+on: workflow_dispatch
+
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-mpv mingw-w64-x86_64-ntldd
+      - run: cargo build --release -p fireside
+      - shell: msys2 {0}
+        run: ./packaging/windows-collect.sh
+      - name: Make the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          & $iscc "/DVersion=$version" packaging\windows.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -Path dist\Fireside -DestinationPath "dist\Fireside-$version-windows-portable.zip"
+      - name: Install it and play something
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist\*-windows-setup.exe).FullName
+          $target = "$env:RUNNER_TEMP\installed"
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', "/DIR=$target" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "the installer failed: $($p.ExitCode)" }
+          # Nothing from the build machine may help the installed copy.
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
+          $report = "$env:RUNNER_TEMP\check.txt"
+          $p = Start-Process "$target\fireside.exe" -ArgumentList '--self-check', $report -Wait -PassThru
+          Get-Content $report
+          if ($p.ExitCode -ne 0) { throw "the installed copy can't play" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fireside-windows
+          path: |
+            dist/*-windows-setup.exe
+            dist/*-windows-portable.zip
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: brew install mpv
+      - run: ./packaging/macos.sh
+      - name: Play something with Homebrew out of reach
+        run: |
+          sandbox-exec -p '(version 1)(allow default)(deny file-read* (subpath "/opt/homebrew"))' \
+            dist/Fireside.app/Contents/MacOS/fireside --self-check
+          codesign --verify --deep --strict dist/Fireside.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fireside-macos
+          path: dist/*.dmg
+
+  linux:
+    # Built on an older release so the package installs there and on newer ones.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev
+      - run: ./build-deb.sh
+      - run: sudo apt-get install -y ./dist/*.deb && fireside --self-check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Fireside-linux
+          path: dist/*.deb

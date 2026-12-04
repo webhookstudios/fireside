@@ -81,6 +81,12 @@ const PRIVACY: &[Part] = &[
          media keys and the system's media controls work. Other apps on your computer may be \
          able to read this.",
     ),
+    Heading("One window, and the screen"),
+    Text(
+        "Opening a file while Fireside runs hands it to the window already open, over a \
+         connection that never leaves this computer, protected by a secret only your files \
+         hold. While a video plays, Fireside can ask your system to keep the screen awake.",
+    ),
     Heading("Children"),
     Text("Fireside collects no information from anyone, children included."),
     Heading("Your choices"),
@@ -235,6 +241,10 @@ fn licenses(app: &mut App, ui: &mut Ui) {
             Point(
                 "Playback by the mpv library, which uses FFmpeg. Both are free software under the \
                  GNU GPL and LGPL, and keep their own copyrights.",
+            ),
+            Point(
+                "On Windows and macOS those libraries, and the ones they need, come inside the \
+                 app. Their licenses and where to get their source are in its licenses folder.",
             ),
             Point("The interface uses egui and many other open-source libraries."),
             Point("Fonts: Young Serif and Public Sans, under the SIL Open Font License."),

@@ -9,18 +9,25 @@ and runs the unit tests on macOS and Windows, but it hasn't been used on either.
 
 ## Install (no terminal)
 
-```bash
-./build-deb.sh
-```
+Every installer brings playback with it or pulls it in, so nobody needs a terminal.
 
-makes `dist/fireside_<version>_amd64.deb`. Opening that file installs Fireside and
-everything it needs, the mpv library included, through the system's software installer. It
-upgrades the earlier (1.x) Fireside package; to go back, install that package again. A
-package built here needs Ubuntu 26.04 or newer; build on an older release to support it.
+| System | File | Playback library |
+| --- | --- | --- |
+| Linux (Ubuntu 24.04 or newer, and Debian-style systems with `libmpv2`) | `.deb` | installed along with it |
+| Windows 10 and 11, 64-bit | `-windows-setup.exe`, or the portable `.zip` | inside the app |
+| macOS on Apple silicon | `.dmg` | inside the app |
+
+The **Installers** workflow on GitHub (Actions › Installers › Run workflow) builds all
+three, installs each and checks that it plays. A `.deb` can also be made here with
+`./build-deb.sh`; one built on this PC needs Ubuntu 26.04 or newer. It upgrades the earlier
+(1.x) Fireside package; to go back, install that package again.
+
+The Windows and Mac builds aren't signed with a paid certificate, so Windows SmartScreen and
+macOS ask for confirmation the first time (on a Mac: System Settings › Privacy & Security ›
+Open Anyway). The Mac build needs the version of macOS it was built on or newer.
 
 A copy run some other way on Ubuntu or Debian offers **Install it for me** when the library
-is missing: the system asks for the password, then Fireside reopens. For macOS and Windows
-the plan is to ship the library inside the app, so nothing is downloaded afterwards.
+is missing. `fireside --self-check` plays a silent test sound without opening a window.
 
 ## How it's put together
 
@@ -30,6 +37,7 @@ the plan is to ship the library inside the app, so nothing is downloaded afterwa
 | `crates/core/` | Everything that isn't drawing: player, queue, folders, music, pictures, channels, casting, settings |
 | `crates/mpv/` | A small safe layer over libmpv, loaded when the app starts |
 | `crates/theme/` | The Sedge look: the shared 12 themes and 10 accents, fonts and icons |
+| `packaging/` | The Windows and macOS installers |
 | `tools/licenses.py` | Regenerates the library license list shown in the app |
 
 Playback is [mpv](https://mpv.io)'s library. It isn't linked at build time, so building needs
@@ -83,16 +91,21 @@ turned off altogether in Settings.
 
 **Working:** video, music, streams and `.m3u`/`.pls` lists; queue with shuffle and repeat;
 videos and folders as a grid of thumbnails or a list; music by song, album and artist with
-cover art; favorites and saved playlists; continue watching and recent; resume; subtitles
-with timing; audio tracks; speed; frame step; equalizer; picture adjustments; snapshots; play
-as audio; sleep timer; gapless audio (mpv's); drag and drop; your own Live TV channels with
-logos and favorites; casting; mini player; media keys; themes and accents; Settings; Legal &
-privacy.
+cover art, over drifting embers, a warm glow or plain; favorites and saved playlists;
+continue watching and recent; resume; subtitles with timing, font and size; audio tracks;
+speed; frame step; equalizer with presets; picture adjustments; video size; snapshots; play
+as audio; sleep timer; gapless audio (mpv's); keeping the screen awake; drag and drop; your
+own Live TV channels with logos and favorites; casting; mini player; media keys; one window;
+floating, docked and minimal control bars; themes and accents; Settings; Legal & privacy.
 
-**Not ported yet:** control bar styles and the other appearance settings; equalizer presets;
-one window per person; installers for macOS and Windows.
+**Limits:**
 
-**Before sharing the package:** the app is GPL, so this source has to be published where the
+- Casting hasn't been tried on a real TV.
+- The Windows and Mac apps are built and checked by machine, but nobody has used them yet.
+- On a Mac, opening a file from Finder doesn't reach the app yet; drag it onto the window
+  or use the open button. Intel Macs aren't built for.
+
+**Before sharing the packages:** the app is GPL, so this source has to be published where the
 people who get it can reach it. The wording under Legal & privacy (`app/src/ui/legal.rs`) is
 a plain-language draft and hasn't had a legal review.
 

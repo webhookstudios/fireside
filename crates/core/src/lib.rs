@@ -3,8 +3,10 @@
 
 pub mod art;
 pub mod cast;
+pub mod check;
 pub mod history;
 pub mod import;
+pub mod instance;
 pub mod library;
 pub mod media;
 pub mod music;

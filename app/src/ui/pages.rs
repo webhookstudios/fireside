@@ -10,11 +10,14 @@ use sedge_theme::{display, icons, strong};
 
 use super::cards::picture;
 use super::widgets::{IconButton, clipped_text, fade, primary, row, secondary, section};
-use super::{browse, controls, legal, menus, music, tv};
+use super::{browse, controls, hearth, legal, menus, music, settings, tv};
 use crate::app::{App, Dialog, Page, Pick, Setup, is_fullscreen};
 
-/// The floating controls and the space under them.
-const CONTROLS_HEIGHT: f32 = 118.0;
+/// How much of the bottom of the picture each style of floating bar covers.
+const FLOATING_COVERS: f32 = 118.0;
+const MINIMAL_COVERS: f32 = 68.0;
+/// The bar under the video.
+const DOCK: f32 = 92.0;
 
 const LOGO: egui::ImageSource<'static> = egui::include_image!("../../assets/fireside.svg");
 
@@ -26,6 +29,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         Page::Music => music::main(app, ui),
         Page::LiveTv => tv::show(app, ui),
         Page::Legal => legal::show(app, ui),
+        Page::Settings => settings::show(app, ui),
         Page::Album(key) => music::album(app, ui, &key),
         Page::Artist(name) => music::artist(app, ui, &name),
         Page::Folder(path) => {
@@ -252,7 +256,17 @@ fn recent(app: &mut App, ui: &mut Ui) {
 
 fn playing(app: &mut App, ui: &mut Ui) {
     let p = app.palette;
-    let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click());
+    let (whole, _) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
+    let fullscreen = is_fullscreen(ui.ctx());
+    // Docked bars give way to floating ones in fullscreen.
+    let docked = app.settings.controls == "docked" && !fullscreen;
+    let minimal = app.settings.controls == "minimal";
+    let rect = if docked {
+        whole.with_max_y(whole.bottom() - DOCK)
+    } else {
+        whole
+    };
+    let response = ui.interact(rect, egui::Id::unique("stage"), Sense::click());
     let Some(player) = &app.player else { return };
     let status = &player.status;
     let on_tv = app.cast.as_ref().map(|c| c.session.device.name.clone());
@@ -286,6 +300,11 @@ fn playing(app: &mut App, ui: &mut Ui) {
     );
     ui.painter()
         .rect_filled(rect, 0.0, if video { Color32::BLACK } else { stage });
+    if !video {
+        let moving = !paused && !waiting;
+        hearth::paint(app, ui, rect, moving);
+    }
+    let art_shown = app.settings.backdrop != "plain" || on_tv.is_some() || waiting;
     match &app.video {
         Some(output) if video => output.show(ui, rect),
         output => {
@@ -293,6 +312,7 @@ fn playing(app: &mut App, ui: &mut Ui) {
             let side = (rect.height() * 0.4).clamp(96.0, 300.0);
             let art = egui::Rect::from_center_size(rect.center() - vec2(0.0, 70.0), Vec2::splat(side));
             match output {
+                _ if !art_shown => {}
                 Some(output) if picture => output.show(ui, art),
                 _ => match app.thumbs.get(&location) {
                     Some(cover) => egui::Image::new(&cover)
@@ -339,14 +359,25 @@ fn playing(app: &mut App, ui: &mut Ui) {
         ui.put(spot, egui::Spinner::new().size(36.0).color(Color32::WHITE));
     }
 
+    if app.settings.big_play && video && paused && !waiting {
+        ui.painter()
+            .circle_filled(rect.center(), 42.0, fade(p.accent_bg, 225));
+        icons::PLAY.paint(
+            ui,
+            egui::Rect::from_center_size(rect.center(), Vec2::splat(84.0)),
+            40.0,
+            p.accent_fg,
+        );
+    }
+
     // The controls come and go with the pointer while a video plays.
     let idle = app.last_pointer.elapsed();
-    let hide_after = Duration::from_secs(3);
+    let hide_after = Duration::from_secs_f64(app.settings.hide_delay);
     let held = ui.ctx().data(|d| {
         d.get_temp::<bool>(egui::Id::unique("controls-held"))
             .unwrap_or(false)
     });
-    let visible = !video || paused || held || idle < hide_after;
+    let visible = docked || !video || paused || held || idle < hide_after;
     if visible && video && !paused {
         ui.ctx()
             .request_repaint_after(hide_after.saturating_sub(idle) + Duration::from_millis(20));
@@ -372,17 +403,28 @@ fn playing(app: &mut App, ui: &mut Ui) {
         if scroll.abs() > 0.5 {
             app.set_volume(volume + f64::from(scroll) / 800.0);
         }
-        if !visible && is_fullscreen(ui.ctx()) {
+        if !visible && fullscreen {
             ui.ctx().set_cursor_icon(egui::CursorIcon::None);
         }
     }
     if let Some(player) = &mut app.player {
-        let covered = if visible && video {
-            (CONTROLS_HEIGHT / rect.height() * 100.0).round() as u8
+        let height = if minimal { MINIMAL_COVERS } else { FLOATING_COVERS };
+        let covered = if visible && video && !docked {
+            (height / rect.height() * 100.0).round() as u8
         } else {
             0
         };
         player.lift_subtitles(covered);
+    }
+    if docked {
+        let bar = whole.with_min_y(rect.bottom());
+        ui.painter().rect_filled(bar, 0.0, p.headerbar_bg);
+        ui.painter()
+            .hline(bar.x_range(), bar.top(), egui::Stroke::new(1.0, p.line));
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(vec2(14.0, 8.0))));
+        child.spacing_mut().item_spacing.y = 2.0;
+        controls::full(app, &mut child);
+        return;
     }
     let alpha = ui
         .ctx()
@@ -396,10 +438,14 @@ fn playing(app: &mut App, ui: &mut Ui) {
             .fixed_pos(rect.center_bottom() - vec2(0.0, 14.0))
             .show(ui.ctx(), |ui| {
                 ui.set_opacity(alpha);
-                menus::floating_frame(&p).show(ui, |ui| {
+                menus::bar_frame(app).show(ui, |ui| {
                     ui.set_width(width - 30.0);
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    controls::full(app, ui);
+                    if minimal {
+                        controls::minimal(app, ui);
+                    } else {
+                        controls::full(app, ui);
+                    }
                 });
             });
         hovering = area.response.contains_pointer();

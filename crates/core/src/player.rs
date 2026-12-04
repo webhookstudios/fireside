@@ -188,7 +188,6 @@ impl Player {
             ("idle", "yes"),
             ("keep-open", "yes"),
             ("hwdec", "auto-safe"),
-            ("sub-auto", "fuzzy"),
             ("audio-display", "embedded-first"),
             ("gapless-audio", "weak"),
             ("audio-client-name", "Fireside"),
@@ -223,6 +222,7 @@ impl Player {
         player.set_repeat(&settings.repeat);
         player.set_autoplay(settings.autoplay_next);
         player.set_equalizer(settings.eq_on, &settings.eq_bands);
+        player.set_viewing(settings);
         Ok(player)
     }
 
@@ -637,11 +637,37 @@ impl Player {
         }
     }
 
-    /// Picture adjustments, each -100 to 100.
-    pub fn set_picture(&mut self, name: &str, value: i64) {
-        if ["brightness", "contrast", "saturation", "gamma", "hue"].contains(&name) {
-            self.put(name, &value.clamp(-100, 100).to_string());
+    /// Applies how things look: picture adjustments, how video fits, and subtitles.
+    pub fn set_viewing(&mut self, settings: &Settings) {
+        let percent = |v: f64| (v * 100.0).round().clamp(-100.0, 100.0).to_string();
+        for (name, value) in [
+            ("brightness", settings.brightness),
+            ("contrast", settings.contrast - 1.0),
+            ("saturation", settings.saturation - 1.0),
+            ("hue", settings.hue),
+            ("gamma", settings.gamma),
+        ] {
+            self.put(name, &percent(value));
         }
+        let fit = settings.fit.as_str();
+        self.put("keepaspect", if fit == "fill" { "no" } else { "yes" });
+        self.put("panscan", if fit == "cover" { "1.0" } else { "0.0" });
+        self.put(
+            "video-unscaled",
+            if fit == "original" { "downscale-big" } else { "no" },
+        );
+        self.put("sub-auto", if settings.sub_auto { "fuzzy" } else { "no" });
+        let (family, bold, italic) = settings.subtitle_font();
+        self.put("sub-font", &family);
+        self.put("sub-bold", if bold { "yes" } else { "no" });
+        self.put("sub-italic", if italic { "yes" } else { "no" });
+        // mpv measures subtitles against a 720-line picture.
+        self.put("sub-font-size", &(settings.sub_size * 1.6).round().to_string());
+    }
+
+    /// A folder of fonts subtitles may use besides the system's.
+    pub fn set_fonts_folder(&mut self, folder: &str) {
+        self.put("sub-fonts-dir", folder);
     }
 
     pub fn set_equalizer(&mut self, on: bool, bands: &[f64; 10]) {

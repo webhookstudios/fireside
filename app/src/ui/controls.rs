@@ -29,7 +29,8 @@ pub fn seek_row(app: &mut App, ui: &mut Ui) {
         );
         if seekable {
             let width = ui.available_width() - 66.0;
-            let (response, value) = track(ui, &p, "Position", (position / duration) as f32, width);
+            let thickness = app.settings.seek_height as f32;
+            let (response, value) = track(ui, &p, "Position", (position / duration) as f32, width, thickness);
             target = value.map(|v| f64::from(v) * duration);
             if let Some(at) = response.hover_pos() {
                 let fraction =
@@ -70,7 +71,14 @@ fn volume(app: &mut App, ui: &mut Ui, slider: bool) {
     // Laid out right to left: slider, speaker, then the percentage, which only shows
     // for a moment after a change and so sits where its empty space isn't noticed.
     if slider {
-        let (_, value) = track(ui, &p, "Volume", if muted { 0.0 } else { level as f32 }, 92.0);
+        let (_, value) = track(
+            ui,
+            &p,
+            "Volume",
+            if muted { 0.0 } else { level as f32 },
+            92.0,
+            6.0,
+        );
         if let Some(value) = value {
             app.set_volume(f64::from(value));
         }
@@ -319,6 +327,57 @@ pub fn full(app: &mut App, ui: &mut Ui) {
             app.settings.queue_open = !app.settings.queue_open;
         }
     }
+}
+
+/// The one-row bar: play, the seek bar and a few buttons.
+pub fn minimal(app: &mut App, ui: &mut Ui) {
+    let p = app.palette;
+    if app.player.is_none() {
+        return;
+    }
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 36.0), Sense::hover());
+    let mut row = part(ui, rect, Layout::right_to_left(Align::Center));
+    let full_screen = is_fullscreen(row.ctx());
+    let (icon, tip) = if full_screen {
+        (icons::SHRINK, "Leave fullscreen (F)")
+    } else {
+        (icons::EXPAND, "Fullscreen (F)")
+    };
+    if IconButton::new(icon, tip).show(&mut row, &p).clicked() {
+        app.toggle_fullscreen(row.ctx());
+    }
+    volume(app, &mut row, false);
+    if width >= 520.0 {
+        let b = IconButton::new(icons::QUEUE, "Queue (F9)")
+            .active(app.settings.queue_open)
+            .show(&mut row, &p);
+        if b.clicked() {
+            app.settings.queue_open = !app.settings.queue_open;
+        }
+        tool(app, &mut row, Tool::Subtitles);
+        tool(app, &mut row, Tool::Tracks);
+    }
+    if width >= 700.0 {
+        let b = IconButton::new(icons::CAST, "Play on a TV or speaker")
+            .active(app.cast.is_some())
+            .show(&mut row, &p);
+        menus::from(app, &b, menus::cast);
+        let tip = format!("Mini player (Ctrl+M). {}", mini::keep_on_top_hint());
+        if IconButton::new(icons::MINI, tip).show(&mut row, &p).clicked() {
+            app.toggle_mini(row.ctx());
+        }
+    }
+    // Play first, then the seek bar in whatever is left.
+    let left = row.available_rect_before_wrap();
+    let mut start = part(ui, left, Layout::left_to_right(Align::Center));
+    let paused = app.now().paused;
+    if play_button(&mut start, &p, paused, 32.0).clicked() {
+        app.toggle_play();
+    }
+    let seek = start.available_rect_before_wrap();
+    let mut middle = part(ui, seek, Layout::left_to_right(Align::Center));
+    seek_row(app, &mut middle);
 }
 
 /// The bar under the library while something plays: a small live picture, the title,

@@ -177,8 +177,10 @@ pub fn strong() -> FontFamily {
     FontFamily::Name("strong".into())
 }
 
+/// The body font's file, for things that need it on disk, such as subtitles.
+pub const PUBLIC_SANS: &[u8] = include_bytes!("../assets/fonts/PublicSans[wght].ttf");
+
 pub fn install_fonts(ctx: &egui::Context) {
-    const PUBLIC_SANS: &[u8] = include_bytes!("../assets/fonts/PublicSans[wght].ttf");
     const YOUNG_SERIF: &[u8] = include_bytes!("../assets/fonts/YoungSerif-Regular.ttf");
     let weight = |w: f32| FontTweak {
         coords: VariationCoords::new([(b"wght", w)]),

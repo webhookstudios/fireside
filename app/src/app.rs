@@ -9,16 +9,18 @@ use eframe::egui::{self, ViewportCommand};
 use eframe::glow;
 use fireside_core::cast::{Command, Device};
 use fireside_core::history::History;
+use fireside_core::instance;
 use fireside_core::media::{self, Kind};
 use fireside_core::mpv::Error;
 use fireside_core::music;
 use fireside_core::paths::{self, Paths};
 use fireside_core::player::{Output, Player};
-use fireside_core::settings::Settings;
+use fireside_core::settings::{FITS, Settings};
 use fireside_core::tv::{self, Channels, Imported};
 use fireside_core::{art, import, library, net, playlist, store};
 use sedge_theme::{Palette, icons};
 
+use crate::awake::Awake;
 use crate::install;
 use crate::media_keys::{MediaCommand, MediaKeys, NowPlaying, Playback, file_address};
 use crate::selftest::SelfTest;
@@ -37,6 +39,7 @@ pub enum Page {
     Artist(String),
     LiveTv,
     Legal,
+    Settings,
     Folder(PathBuf),
     Playlist(PathBuf),
     Playing,
@@ -65,6 +68,14 @@ pub enum Setup {
     Ready,
     Working,
     Failed(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum SettingsTab {
+    Appearance,
+    Playback,
+    Subtitles,
+    LiveTv,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -106,7 +117,6 @@ pub enum Dialog {
     },
     DeletePlaylist(PathBuf),
     Shortcuts,
-    Settings,
     ClearHistory,
     AddWebList {
         url: String,
@@ -138,6 +148,7 @@ pub enum Pick {
     Folder,
     Subtitles,
     Channels,
+    SnapshotFolder,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -229,10 +240,24 @@ pub struct App {
     pub fetching: Vec<String>,
     /// Live TV is showing only favorite channels.
     pub tv_favorites_only: bool,
+    pub settings_tab: SettingsTab,
+    pub settings_back: Page,
+    /// The settings the player has been told about.
+    applied: Settings,
+    awake: Awake,
+    pub hearth: ui::Hearth,
+    /// Hears from later starts, to keep to one window.
+    instance: Option<instance::Listener>,
+    /// The item whose arrival has been acted on.
+    arrived: String,
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>, inputs: Vec<String>) -> App {
+    pub fn new(
+        cc: &eframe::CreationContext<'_>,
+        inputs: Vec<String>,
+        instance: Option<instance::Listener>,
+    ) -> App {
         let paths = Paths::find();
         if let Some(old) = import::OldDirs::find() {
             import::first_run(&old, &paths);
@@ -274,7 +299,18 @@ impl App {
         };
 
         let channels = Channels::load(&paths.channels);
+        if let Some(listener) = &instance {
+            let ctx = cc.egui_ctx.clone();
+            listener.on_request(move || ctx.request_repaint());
+        }
         let mut app = App {
+            settings_tab: SettingsTab::Appearance,
+            settings_back: Page::Home,
+            applied: settings.clone(),
+            awake: Awake::default(),
+            hearth: ui::Hearth::default(),
+            instance,
+            arrived: String::new(),
             cast: None,
             devices: Vec::new(),
             looking_for_devices: false,
@@ -338,6 +374,12 @@ impl App {
         };
         if let Some(player) = &mut app.player {
             player.set_names(app.channels.names());
+            // So the usual subtitle font is there on every system.
+            let fonts = app.paths.cache.join("fonts");
+            let file = fonts.join("PublicSans.ttf");
+            if file.exists() || store::write(&file, sedge_theme::PUBLIC_SANS).is_ok() {
+                player.set_fonts_folder(&fonts.to_string_lossy());
+            }
         }
         if !inputs.is_empty() {
             app.open(&inputs, 0);
@@ -402,6 +444,9 @@ impl App {
     pub fn go(&mut self, page: Page) {
         if self.page == page && !matches!(page, Page::Videos | Page::Music) {
             return;
+        }
+        if page == Page::Settings && self.page != Page::Settings {
+            self.settings_back = self.page.clone();
         }
         if page == Page::Legal && self.page != Page::Legal {
             self.legal_back = self.page.clone();
@@ -826,15 +871,98 @@ impl App {
             .collect()
     }
 
+    pub fn snapshot_folder(&self) -> PathBuf {
+        if self.settings.snapshot_dir.is_empty() {
+            paths::pictures()
+                .unwrap_or_else(std::env::temp_dir)
+                .join("Fireside")
+        } else {
+            PathBuf::from(&self.settings.snapshot_dir)
+        }
+    }
+
+    pub fn cycle_fit(&mut self) {
+        let at = FITS.iter().position(|f| f.0 == self.settings.fit).unwrap_or(0);
+        let (id, name) = FITS[(at + 1) % FITS.len()];
+        self.settings.fit = id.into();
+        self.notify(name);
+    }
+
+    /// Tells the player about settings changed since last time.
+    fn apply_settings(&mut self) {
+        if self.settings == self.applied {
+            return;
+        }
+        let (new, old) = (&self.settings, &self.applied);
+        if let Some(player) = &mut self.player {
+            if new.resume != old.resume {
+                player.set_resume(new.resume);
+            }
+            if new.autoplay_next != old.autoplay_next {
+                player.set_autoplay(new.autoplay_next && self.sleep != Some(Sleep::EndOfItem));
+            }
+            if (new.eq_on, new.eq_bands) != (old.eq_on, old.eq_bands) {
+                player.set_equalizer(new.eq_on, &new.eq_bands);
+            }
+            let viewing = |s: &Settings| {
+                (
+                    [s.brightness, s.contrast, s.saturation, s.hue, s.gamma, s.sub_size],
+                    s.fit.clone(),
+                    s.sub_font.clone(),
+                    s.sub_auto,
+                )
+            };
+            if viewing(new) != viewing(old) {
+                player.set_viewing(new);
+            }
+        }
+        self.applied = self.settings.clone();
+    }
+
+    /// Things to do when something starts, and while it plays.
+    fn watch_playback(&mut self, ctx: &egui::Context) {
+        let status = self.player.as_ref().map(|p| &p.status);
+        let video = status.is_some_and(|s| s.loaded() && s.has_video()) && !self.audio_only;
+        let playing = status.is_some_and(|s| !s.paused);
+        if let Some(status) = status
+            && video
+            && status.location != self.arrived
+        {
+            self.arrived = status.location.clone();
+            if self.settings.start_fullscreen
+                && self.page == Page::Playing
+                && self.mini.is_none()
+                && !is_fullscreen(ctx)
+            {
+                ctx.send_viewport_cmd(ViewportCommand::Fullscreen(true));
+            }
+        }
+        self.awake
+            .set(self.settings.inhibit && video && playing && self.cast.is_none());
+    }
+
+    /// Takes on what a later start of Fireside asked for.
+    fn hear_other_starts(&mut self, ctx: &egui::Context) {
+        while let Some(open) = self.instance.as_ref().and_then(instance::Listener::request) {
+            if !open.is_empty() {
+                self.open(&open, 0);
+            }
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+            ctx.send_viewport_cmd(ViewportCommand::Focus);
+            // Some systems won't let a window raise itself, only ask.
+            ctx.send_viewport_cmd(ViewportCommand::RequestUserAttention(
+                egui::UserAttentionType::Informational,
+            ));
+        }
+    }
+
     pub fn snapshot(&mut self) {
+        let folder = self.snapshot_folder();
         let Some(player) = &mut self.player else { return };
         if !player.status.has_video() {
             self.notify("Snapshots need a video.");
             return;
         }
-        let folder = paths::pictures()
-            .unwrap_or_else(std::env::temp_dir)
-            .join("Fireside");
         let stem = playlist::file_name(&format!(
             "{} at {}",
             player.status.title,
@@ -976,6 +1104,10 @@ impl App {
                     .pick_files();
                 Box::pin(async move { chosen.await.unwrap_or_default() })
             }
+            Pick::SnapshotFolder => {
+                let chosen = dialog.set_title("Save snapshots in").pick_folder();
+                Box::pin(async move { chosen.await.into_iter().collect() })
+            }
             Pick::Folder => {
                 let chosen = dialog.set_title("Open a folder").pick_folder();
                 Box::pin(async move { chosen.await.into_iter().collect() })
@@ -1045,6 +1177,7 @@ impl App {
                     let Some(first) = files.first() else { continue };
                     match pick {
                         Pick::Files => self.open(&files, 0),
+                        Pick::SnapshotFolder => self.settings.snapshot_dir = first.clone(),
                         Pick::Folder => self.go(Page::Folder(PathBuf::from(first))),
                         Pick::Channels => self.import_channels(std::path::Path::new(first)),
                         Pick::Subtitles => {
@@ -1189,6 +1322,7 @@ fn read_page(page: &Page) -> Contents {
         // The music pages draw from the music library instead.
         Page::Home
         | Page::Playing
+        | Page::Settings
         | Page::Legal
         | Page::LiveTv
         | Page::Music
@@ -1209,8 +1343,11 @@ impl eframe::App for App {
                 self.notify(error);
             }
         }
+        self.hear_other_starts(ctx);
         self.drops(ctx);
+        self.apply_settings();
         self.run_cast();
+        self.watch_playback(ctx);
         self.run_media_keys(ctx, frame);
         if !self.settings.live_tv && self.page == Page::LiveTv {
             self.go(Page::Home);
@@ -1261,6 +1398,8 @@ impl eframe::App for App {
         if self.settings != self.saved_settings {
             self.save_settings();
         }
+        self.awake.set(false);
+        self.instance = None;
         if let Some(video) = self.video.take() {
             video.close(gl);
         }

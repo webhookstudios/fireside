@@ -102,7 +102,14 @@ pub fn play_button(ui: &mut Ui, p: &Palette, paused: bool, size: f32) -> Respons
 }
 
 /// A thin draggable track. Returns the new fraction while pressed.
-pub fn track(ui: &mut Ui, p: &Palette, name: &str, fraction: f32, width: f32) -> (Response, Option<f32>) {
+pub fn track(
+    ui: &mut Ui,
+    p: &Palette,
+    name: &str,
+    fraction: f32,
+    width: f32,
+    thickness: f32,
+) -> (Response, Option<f32>) {
     let (rect, response) = ui.allocate_exact_size(vec2(width.max(24.0), 20.0), Sense::click_and_drag());
     let value = response
         .interact_pointer_pos()
@@ -110,13 +117,18 @@ pub fn track(ui: &mut Ui, p: &Palette, name: &str, fraction: f32, width: f32) ->
         .map(|at| ((at.x - rect.left() - 6.0) / (rect.width() - 12.0)).clamp(0.0, 1.0));
     let shown = value.unwrap_or(fraction).clamp(0.0, 1.0);
     response.widget_info(|| WidgetInfo::slider(true, f64::from(shown) * 100.0, name));
-    let line = egui::Rect::from_center_size(rect.center(), vec2(rect.width() - 12.0, 6.0));
+    let line = egui::Rect::from_center_size(rect.center(), vec2(rect.width() - 12.0, thickness));
+    let round = CornerRadius::same((thickness / 2.0).round() as u8);
     let x = line.left() + line.width() * shown;
     let painter = ui.painter();
-    painter.rect_filled(line, CornerRadius::same(3), fade(p.window_fg, 40));
-    painter.rect_filled(line.with_max_x(x), CornerRadius::same(3), p.accent_bg);
+    painter.rect_filled(line, round, fade(p.window_fg, 40));
+    painter.rect_filled(line.with_max_x(x), round, p.accent_bg);
     if response.hovered() || response.dragged() || response.has_focus() {
-        painter.circle_filled(pos2(x, line.center().y), 7.0, p.accent);
+        painter.circle_filled(
+            pos2(x, line.center().y),
+            (thickness / 2.0 + 3.0).clamp(7.0, 10.0),
+            p.accent,
+        );
     }
     (response, value)
 }

@@ -12,6 +12,8 @@ pub struct Paths {
     pub playlists: PathBuf,
     /// Thumbnails and the song index; safe to delete.
     pub cache: PathBuf,
+    /// How a second start finds a window already open.
+    pub instance: PathBuf,
 }
 
 impl Paths {
@@ -23,6 +25,7 @@ impl Paths {
             channels: root.join("channels.json"),
             playlists: root.join("playlists"),
             cache: root.join("cache"),
+            instance: root.join("instance.json"),
         }
     }
 
@@ -40,6 +43,7 @@ impl Paths {
                 channels: dirs.data_dir().join("channels.json"),
                 playlists: dirs.data_dir().join("playlists"),
                 cache: dirs.cache_dir().to_path_buf(),
+                instance: dirs.cache_dir().join("instance.json"),
             },
             None => Paths::under(Path::new("fireside-data")),
         }

@@ -10,7 +10,7 @@ use eframe::egui::{self, ViewportCommand};
 
 use fireside_core::cast;
 
-use crate::app::{App, Dialog, LegalDoc, LegalTab, MusicTab, Page};
+use crate::app::{App, LegalDoc, LegalTab, MusicTab, Page, SettingsTab};
 
 pub struct SelfTest {
     folder: PathBuf,
@@ -43,6 +43,9 @@ enum Step {
     Next,
     Dialog,
     LiveTvOff,
+    Style(&'static str),
+    SettingsTab(SettingsTab),
+    Pause(bool),
     Legal(LegalTab, Option<LegalDoc>),
     Menu,
     CloseMenu,
@@ -142,6 +145,23 @@ impl SelfTest {
             (0.2, Step::Go(Page::Home)),
             (0.3, Step::Dialog),
             (0.8, Step::Shot("settings")),
+            (0.2, Step::SettingsTab(SettingsTab::Playback)),
+            (0.6, Step::Shot("settings-playback")),
+            (0.2, Step::SettingsTab(SettingsTab::Subtitles)),
+            (0.6, Step::Shot("settings-subtitles")),
+            (0.2, Step::Open),
+            (2.5, Step::Style("docked")),
+            (1.0, Step::Shot("style-docked")),
+            (0.2, Step::Style("minimal")),
+            (1.0, Step::Shot("style-minimal")),
+            (0.2, Step::Style("floating")),
+            (0.2, Step::Pause(true)),
+            (1.0, Step::Shot("big-play")),
+            (0.2, Step::Pause(false)),
+            (0.2, Step::Queue(true)),
+            (0.2, Step::Song),
+            (2.5, Step::Shot("embers")),
+            (0.2, Step::Queue(false)),
             (0.2, Step::LiveTvOff),
             (0.8, Step::Note("live tv off")),
             (0.2, Step::Shot("tv-off")),
@@ -281,7 +301,10 @@ impl SelfTest {
                     player.next();
                 }
             }
-            Step::Dialog => app.dialog = Some(Dialog::Settings),
+            Step::Dialog => app.go(Page::Settings),
+            Step::Style(style) => app.settings.controls = style.into(),
+            Step::SettingsTab(tab) => app.settings_tab = tab,
+            Step::Pause(on) => app.set_playing(!on),
             Step::LiveTvOff => {
                 app.dialog = None;
                 app.settings.live_tv = false;

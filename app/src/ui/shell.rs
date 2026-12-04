@@ -10,7 +10,7 @@ use eframe::egui::{
 use fireside_core::media;
 use sedge_theme::{display, icons, strong};
 
-use super::widgets::{IconButton, primary, row, secondary, section, switch};
+use super::widgets::{IconButton, primary, row, secondary, section};
 use super::{controls, menus, mini, pages};
 use crate::app::{App, Dialog, Page, Pick, is_fullscreen};
 
@@ -50,7 +50,7 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
     if app.player.is_none() {
         // Settings and the legal pages still work without the playback library.
         CentralPanel::default().show(ui, |ui| {
-            if app.page == Page::Legal {
+            if matches!(app.page, Page::Legal | Page::Settings) {
                 pages::show(app, ui);
             } else {
                 pages::missing(app, ui);
@@ -68,7 +68,12 @@ pub fn draw(app: &mut App, ui: &mut Ui) {
             .show(ui, |ui| sidebar(app, ui));
     }
     if app.settings.queue_open && width >= 600.0 && !(fullscreen && playing) {
-        Panel::right("queue")
+        let queue_panel = if app.settings.playlist_side == "left" {
+            Panel::left("queue-left")
+        } else {
+            Panel::right("queue")
+        };
+        queue_panel
             .default_size(270.0)
             .size_range(220.0..=420.0)
             .frame(bar(p.sidebar_bg))
@@ -485,6 +490,9 @@ fn keys(app: &mut App, ctx: &egui::Context) {
     if key(Key::S) {
         app.snapshot();
     }
+    if key(Key::A) {
+        app.cycle_fit();
+    }
 }
 
 const SHORTCUTS: &[(&str, &str)] = &[
@@ -500,6 +508,7 @@ const SHORTCUTS: &[(&str, &str)] = &[
     ("V / B", "Next subtitle / audio track"),
     ("G / H", "Subtitles earlier / later"),
     ("S", "Snapshot"),
+    ("A", "Change the video size"),
     ("F, Esc", "Fullscreen, leave fullscreen"),
     ("F9", "Show the queue"),
     ("Ctrl+M", "Mini player"),
@@ -622,53 +631,6 @@ fn dialogs(app: &mut App, ctx: &egui::Context) {
                 if yes {
                     app.remove_channels(urls);
                 }
-            }
-            Dialog::Settings => {
-                heading(ui, "Settings");
-                section(ui, &p, "Playback");
-                if ui
-                    .checkbox(&mut app.settings.resume, "Resume where you left off")
-                    .changed()
-                    && let Some(player) = &mut app.player
-                {
-                    player.set_resume(app.settings.resume);
-                }
-                if ui
-                    .checkbox(
-                        &mut app.settings.autoplay_next,
-                        "Play the next item automatically",
-                    )
-                    .changed()
-                    && let Some(player) = &mut app.player
-                {
-                    player.set_autoplay(app.settings.autoplay_next);
-                }
-                section(ui, &p, "Live TV");
-                ui.horizontal(|ui| {
-                    if switch(ui, &p, app.settings.live_tv, "Offer Live TV").clicked() {
-                        app.settings.live_tv = !app.settings.live_tv;
-                    }
-                    ui.label("Offer Live TV");
-                });
-                let note = "Off takes Live TV out of the sidebar. Channels you've added are kept.";
-                ui.add(egui::Label::new(RichText::new(note).size(12.0).color(p.muted)).wrap());
-                if app.settings.live_tv {
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        if switch(ui, &p, app.settings.channel_logos, "Show channel logos").clicked() {
-                            app.settings.channel_logos = !app.settings.channel_logos;
-                        }
-                        ui.label("Show channel logos");
-                    });
-                    let note = "Logos are downloaded from the addresses your channel lists give.";
-                    ui.add(egui::Label::new(RichText::new(note).size(12.0).color(p.muted)).wrap());
-                }
-                ui.add_space(10.0);
-                done = ui
-                    .with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        secondary(ui, "Close").clicked()
-                    })
-                    .inner;
             }
             Dialog::AddWebList { url } => {
                 heading(ui, "Add a list from a web address");

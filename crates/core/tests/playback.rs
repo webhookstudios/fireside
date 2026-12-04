@@ -165,3 +165,35 @@ fn flips_channels_and_stays_put_when_one_is_dead() {
     assert!(!player.is_tuned());
     assert!(player.history.resume.is_empty());
 }
+
+#[test]
+#[ignore = "needs libmpv"]
+fn the_installed_check_passes() {
+    let report = fireside_core::check::playback().expect("playback");
+    assert!(report.contains("mpv"), "{report}");
+}
+
+#[test]
+#[ignore = "needs libmpv"]
+fn viewing_choices_reach_mpv() {
+    let settings = Settings {
+        fit: "cover".into(),
+        brightness: 0.2,
+        contrast: 1.5,
+        sub_font: "Public Sans Bold".into(),
+        sub_size: 30.0,
+        sub_auto: false,
+        ..Settings::default()
+    };
+    let player = Player::new(Output::Silent, &settings, History::default()).unwrap();
+    let get = |name: &str| player.mpv().get(name).unwrap_or_default();
+    assert_eq!(player.status.error, None);
+    let number = |name: &str| get(name).parse::<f64>().unwrap_or(f64::NAN);
+    assert_eq!((number("brightness"), number("contrast")), (20.0, 50.0));
+    assert!(get("panscan").starts_with('1'));
+    assert_eq!(
+        (get("sub-font"), get("sub-bold"), get("sub-auto")),
+        ("Public Sans".into(), "yes".into(), "no".into())
+    );
+    assert!(get("sub-font-size").starts_with("48"));
+}

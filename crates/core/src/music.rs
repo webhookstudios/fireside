@@ -341,27 +341,6 @@ mod tests {
         assert_eq!(library.artists.len(), 1);
     }
 
-    /// A short silent WAV file.
-    fn wave() -> Vec<u8> {
-        let samples = 8000_u32;
-        let mut out = b"RIFF".to_vec();
-        out.extend((36 + samples * 2).to_le_bytes());
-        out.extend(b"WAVEfmt ");
-        out.extend(16_u32.to_le_bytes());
-        for v in [1_u16, 1] {
-            out.extend(v.to_le_bytes());
-        }
-        out.extend(8000_u32.to_le_bytes());
-        out.extend(16000_u32.to_le_bytes());
-        for v in [2_u16, 16] {
-            out.extend(v.to_le_bytes());
-        }
-        out.extend(b"data");
-        out.extend((samples * 2).to_le_bytes());
-        out.resize(out.len() + samples as usize * 2, 0);
-        out
-    }
-
     #[test]
     fn reads_tags_and_remembers_them() {
         use lofty::config::WriteOptions;
@@ -369,7 +348,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("fireside-music-{}", std::process::id()));
         std::fs::create_dir_all(&root).unwrap();
         let path = root.join("01 take.wav");
-        std::fs::write(&path, wave()).unwrap();
+        std::fs::write(&path, crate::check::silence()).unwrap();
         std::fs::write(root.join("broken.mp3"), b"not music").unwrap();
         let mut tag = Tag::new(TagType::Id3v2);
         tag.set_title("Morning".into());

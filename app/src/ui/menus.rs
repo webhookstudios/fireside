@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, CornerRadius, Popup, PopupCloseBehavior, Response, Sense, Stroke, Ui, Vec2, vec2};
-use fireside_core::settings::EQ_FREQUENCIES;
+use fireside_core::settings::{EQ_FREQUENCIES, EQ_PRESETS};
 use sedge_theme::{Palette, icons};
 
 use super::widgets::{IconButton, fade, section};
@@ -52,9 +52,9 @@ fn swatch(
     response.on_hover_text(name).clicked()
 }
 
-pub fn main_menu(app: &mut App, ui: &mut Ui) {
+/// Theme, light or dark, and accent: at the top of the main menu and in Settings.
+pub fn theme_choices(app: &mut App, ui: &mut Ui) {
     let p = app.palette;
-    ui.set_width(250.0);
     section(ui, &p, "Theme");
     ui.horizontal_wrapped(|ui| {
         for (id, label) in sedge_theme::themes() {
@@ -93,9 +93,15 @@ pub fn main_menu(app: &mut App, ui: &mut Ui) {
             }
         }
     });
+}
+
+pub fn main_menu(app: &mut App, ui: &mut Ui) {
+    let p = app.palette;
+    ui.set_width(250.0);
+    theme_choices(app, ui);
     ui.separator();
     if ui.button("Settings").clicked() {
-        app.dialog = Some(Dialog::Settings);
+        app.go(Page::Settings);
         ui.close();
     }
     if ui.button("Legal and privacy").clicked() {
@@ -186,11 +192,35 @@ pub fn subtitles(app: &mut App, ui: &mut Ui) {
     }
 }
 
+/// The equalizer's ready-made shapes.
+pub fn preset_choice(app: &mut App, ui: &mut Ui) {
+    let current = EQ_PRESETS
+        .iter()
+        .find(|p| p.0 == app.settings.eq_preset)
+        .map_or("Custom", |p| p.1);
+    let mut chosen = None;
+    // Inside a popup a drop-down would close it, so the choices are laid out.
+    ui.horizontal_wrapped(|ui| {
+        for (id, name, _) in EQ_PRESETS {
+            if ui.selectable_label(current == *name, *name).clicked() {
+                chosen = Some(*id);
+            }
+        }
+        if current == "Custom" {
+            let _ = ui.selectable_label(true, "Custom");
+        }
+    });
+    if let Some(id) = chosen {
+        app.settings.choose_preset(id);
+    }
+}
+
 pub fn adjust(app: &mut App, ui: &mut Ui) {
     let p = app.palette;
     ui.set_width(380.0);
     section(ui, &p, "Equalizer");
-    let mut changed = ui.checkbox(&mut app.settings.eq_on, "On").changed();
+    ui.checkbox(&mut app.settings.eq_on, "On");
+    preset_choice(app, ui);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         ui.spacing_mut().slider_width = 110.0;
@@ -200,7 +230,7 @@ pub fn adjust(app: &mut App, ui: &mut Ui) {
                 let slider = egui::Slider::new(gain, -12.0..=12.0).vertical().show_value(false);
                 if ui.add(slider).on_hover_text(format!("{gain:+.0} dB")).changed() {
                     app.settings.eq_on = true;
-                    changed = true;
+                    app.settings.eq_preset = "custom".into();
                 }
                 let label = if *frequency < 1000 {
                     frequency.to_string()
@@ -211,37 +241,22 @@ pub fn adjust(app: &mut App, ui: &mut Ui) {
             });
         }
     });
-    if ui.button("Flat").clicked() {
-        app.settings.eq_bands = [0.0; 10];
-        changed = true;
-    }
-    if let (true, Some(player)) = (changed, &mut app.player) {
-        player.set_equalizer(app.settings.eq_on, &app.settings.eq_bands);
-    }
     if !app.player.as_ref().is_some_and(|p| p.status.has_video()) {
         return;
     }
     section(ui, &p, "Picture");
-    let Some(player) = &mut app.player else { return };
-    let read = |name: &str| {
-        player
-            .mpv()
-            .get(name)
-            .and_then(|v| v.parse::<i64>().ok())
-            .unwrap_or(0)
-    };
-    let names = ["brightness", "contrast", "saturation", "gamma", "hue"];
-    let mut values = names.map(read);
-    for (name, value) in names.iter().zip(&mut values) {
-        let label = format!("{}{}", name[..1].to_uppercase(), &name[1..]);
-        if ui.add(egui::Slider::new(value, -100..=100).text(label)).changed() {
-            player.set_picture(name, *value);
-        }
+    let s = &mut app.settings;
+    for (value, low, high, name) in [
+        (&mut s.brightness, -1.0, 1.0, "Brightness"),
+        (&mut s.contrast, 0.0, 2.0, "Contrast"),
+        (&mut s.saturation, 0.0, 2.0, "Saturation"),
+        (&mut s.gamma, -1.0, 1.0, "Gamma"),
+        (&mut s.hue, -1.0, 1.0, "Hue"),
+    ] {
+        ui.add(egui::Slider::new(value, low..=high).show_value(false).text(name));
     }
     if ui.button("Reset picture").clicked() {
-        for name in names {
-            player.set_picture(name, 0);
-        }
+        app.settings.reset_picture();
     }
 }
 
@@ -330,6 +345,14 @@ pub fn cast(app: &mut App, ui: &mut Ui) {
     if !hint.is_empty() {
         ui.add(egui::Label::new(egui::RichText::new(hint).size(12.0).color(p.muted)).wrap());
     }
+}
+
+/// The panel the floating and minimal control bars sit in, shaped as chosen.
+pub fn bar_frame(app: &App) -> egui::Frame {
+    let p = &app.palette;
+    floating_frame(p)
+        .fill(fade(p.popover_bg, (app.settings.controls_opacity * 255.0) as u8))
+        .corner_radius(CornerRadius::same(app.settings.radius as u8))
 }
 
 /// A rounded panel in the popup color, for things floating over the video.
