@@ -188,9 +188,20 @@ impl SelfTest {
         })
     }
 
+    fn keep_report(&self) {
+        let _ = std::fs::write(self.folder.join("report.txt"), self.report.join("\n") + "\n");
+    }
+
     pub fn step(&mut self, app: &mut App, ctx: &egui::Context) {
+        self.keep_report();
         ctx.request_repaint_after(Duration::from_millis(50));
         if let Some((name, picture)) = &self.waiting_for {
+            if self.started.elapsed() > Duration::from_secs(8) {
+                self.report.push(format!("screenshot {name} never arrived"));
+                self.waiting_for = None;
+                self.started = Instant::now();
+                return;
+            }
             if let Ok(image) = picture.try_recv() {
                 if let Err(e) = save(&self.folder.join(format!("{name}.png")), &image) {
                     self.report.push(format!("screenshot {name} failed: {e}"));

@@ -15,7 +15,7 @@ Every installer brings playback with it or pulls it in, so nobody needs a termin
 | --- | --- | --- |
 | Linux (Ubuntu 24.04 or newer, and Debian-style systems with `libmpv2`) | `.deb` | installed along with it |
 | Windows 10 and 11, 64-bit | `-windows-setup.exe`, or the portable `.zip` | inside the app |
-| macOS 15 or newer, Apple silicon | `.dmg` | inside the app |
+| macOS 11 or newer, Apple silicon and Intel | `.dmg` (one app for both) | inside the app |
 
 The **Installers** workflow on GitHub (Actions › Installers › Run workflow) builds all
 three, or one you choose, and checks that each copy plays. A `.deb` can also be made here with
@@ -24,7 +24,7 @@ three, or one you choose, and checks that each copy plays. A `.deb` can also be 
 
 The Windows and Mac builds aren't signed with a paid certificate, so Windows SmartScreen and
 macOS ask for confirmation the first time (on a Mac: System Settings › Privacy & Security ›
-Open Anyway). Intel Macs aren't built for: the mpv library has no ready-made build for them.
+Open Anyway). The Mac libraries come from conda-forge.
 
 A copy run some other way on Ubuntu or Debian offers **Install it for me** when the library
 is missing. `fireside --self-check` plays a silent test sound without opening a window.
@@ -102,8 +102,6 @@ floating, docked and minimal control bars; themes and accents; Settings; Legal &
 
 - Casting hasn't been tried on a real TV.
 - The Windows and Mac apps are built and checked by machine, but nobody has used them yet.
-- On a Mac, opening a file from Finder doesn't reach the app yet; drag it onto the window
-  or use the open button.
 
 **Before sharing the packages:** the app is GPL, so this source has to be published where the
 people who get it can reach it. The wording under Legal & privacy (`app/src/ui/legal.rs`) is

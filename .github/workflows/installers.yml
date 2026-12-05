@@ -61,25 +61,83 @@ jobs:
 
   macos:
     if: inputs.only == 'all' || inputs.only == 'macos'
-    # The libraries come from Homebrew built for the machine's macOS, so an older
-    # machine gives an app that runs on more Macs. Homebrew has no Intel Mac builds.
+    # One app for Apple and Intel processors; the libraries come from conda-forge.
     runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: brew install mpv
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - run: brew install micromamba
       - run: ./packaging/macos.sh
-      - name: Play something with Homebrew out of reach
+      - name: Play something as each kind of Mac, with the build's libraries out of reach
         run: |
-          brew="$(brew --prefix)"
-          rules="(version 1)(allow default)(deny file-read* (subpath \"$brew/Cellar\") (subpath \"$brew/opt\") (subpath \"$brew/lib\"))"
-          sandbox-exec -p "$rules" dist/Fireside.app/Contents/MacOS/fireside --self-check
+          rules="(version 1)(allow default)(deny file-read* (subpath \"$PWD/target/conda\") (subpath \"$(brew --prefix)/lib\") (subpath \"$(brew --prefix)/opt\"))"
+          for arch in arm64 x86_64; do
+            echo "as $arch:"
+            sandbox-exec -p "$rules" arch -$arch dist/Fireside.app/Contents/MacOS/fireside --self-check
+          done
           codesign --verify --deep --strict dist/Fireside.app
+      - name: Use the window, and open files the way the Finder does
+        run: |
+          mkdir -p "$RUNNER_TEMP/media" "$RUNNER_TEMP/shots"
+          media="$RUNNER_TEMP/media"
+          target/conda/arm64/bin/ffmpeg -loglevel error -f lavfi -i testsrc=size=640x360:rate=25 \
+            -f lavfi -i anullsrc -t 60 -c:v mpeg4 -c:a aac -shortest "$media/Sample Clip.mp4"
+          cp "$media/Sample Clip.mp4" "$media/Second Clip.mp4"
+          app="$PWD/dist/Fireside.app"
+          # The window: video drawn on screen, seeking, browsing and settings.
+          FIRESIDE_PROFILE_DIR="$RUNNER_TEMP/profile" FIRESIDE_SELFTEST="$RUNNER_TEMP/shots" \
+            FIRESIDE_SELFTEST_MEDIA="$media/Sample Clip.mp4" "$app/Contents/MacOS/fireside" &
+          pid=$!
+          for i in $(seq 1 180); do
+            kill -0 $pid 2>/dev/null || break
+            sleep 1
+          done
+          kill $pid 2>/dev/null || true
+          cat "$RUNNER_TEMP/shots/report.txt" || echo "the window test didn't finish"
+          grep -q '^playing: page=Playing loaded=true .*video=true' "$RUNNER_TEMP/shots/report.txt"
+          # Finder: a file that starts the app, then another while it runs.
+          log="$RUNNER_TEMP/opened.log"
+          open --env FIRESIDE_PROFILE_DIR="$RUNNER_TEMP/profile-open" --env FIRESIDE_OPENED_LOG="$log" \
+            -a "$app" "$media/Sample Clip.mp4"
+          sleep 20
+          open -a "$app" "$media/Second Clip.mp4"
+          sleep 10
+          echo "opened through the Finder's way:"; cat "$log" || true
+          history="$(cat "$RUNNER_TEMP/profile-open/history.json" 2>/dev/null || true)"
+          pkill -x fireside || true
+          grep -q 'Sample Clip.mp4' "$log"
+          grep -q 'Second Clip.mp4' "$log"
+          echo "$history" | grep -q 'Second Clip.mp4'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Fireside-mac-test-pictures
+          path: ${{ runner.temp }}/shots
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: Fireside-macos
           path: dist/*.dmg
+
+  intel:
+    # The same download, on a real Intel Mac.
+    needs: macos
+    runs-on: macos-15-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Fireside-macos
+      - run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/disk ./*.dmg
+          cp -R /tmp/disk/Fireside.app .
+          hdiutil detach /tmp/disk
+          uname -m
+          lipo -archs Fireside.app/Contents/MacOS/fireside
+          Fireside.app/Contents/MacOS/fireside --self-check
 
   linux:
     if: inputs.only == 'all' || inputs.only == 'linux'

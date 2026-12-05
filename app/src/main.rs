@@ -6,6 +6,8 @@
 mod app;
 mod awake;
 mod install;
+#[cfg(target_os = "macos")]
+mod mac_open;
 mod media_keys;
 mod selftest;
 mod thumbs;
@@ -83,11 +85,28 @@ fn main() -> eframe::Result {
         renderer: eframe::Renderer::Glow,
         ..Default::default()
     };
-    eframe::run_native(
-        "Fireside",
+    run(
         native,
         Box::new(move |cc| Ok(Box::new(app::App::new(cc, inputs, instance)))),
     )
+}
+
+#[cfg(not(target_os = "macos"))]
+fn run(options: eframe::NativeOptions, app: eframe::AppCreator<'_>) -> eframe::Result {
+    eframe::run_native("Fireside", options, app)
+}
+
+/// On a Mac the event loop is made here, so that files opened from the Finder can be
+/// listened for before it starts.
+#[cfg(target_os = "macos")]
+fn run(options: eframe::NativeOptions, app: eframe::AppCreator<'_>) -> eframe::Result {
+    let event_loop = winit::event_loop::EventLoop::<eframe::UserEvent>::with_user_event().build()?;
+    if !mac_open::install() {
+        eprintln!("fireside: opening files from the Finder isn't available");
+    }
+    let mut window = eframe::create_native("Fireside", options, app, &event_loop);
+    event_loop.run_app(&mut window)?;
+    Ok(())
 }
 
 /// Plays a short silent sound without a window, to prove an installed copy is whole.

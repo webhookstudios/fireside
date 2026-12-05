@@ -299,6 +299,11 @@ impl App {
         };
 
         let channels = Channels::load(&paths.channels);
+        #[cfg(target_os = "macos")]
+        {
+            let ctx = cc.egui_ctx.clone();
+            crate::mac_open::on_open(move || ctx.request_repaint());
+        }
         if let Some(listener) = &instance {
             let ctx = cc.egui_ctx.clone();
             listener.on_request(move || ctx.request_repaint());
@@ -941,8 +946,16 @@ impl App {
             .set(self.settings.inhibit && video && playing && self.cast.is_none());
     }
 
-    /// Takes on what a later start of Fireside asked for.
+    /// Takes on what a later start of Fireside, or the Mac's Finder, asked for.
     fn hear_other_starts(&mut self, ctx: &egui::Context) {
+        #[cfg(target_os = "macos")]
+        {
+            let files = crate::mac_open::take();
+            if !files.is_empty() {
+                self.open(&files, 0);
+                ctx.send_viewport_cmd(ViewportCommand::Focus);
+            }
+        }
         while let Some(open) = self.instance.as_ref().and_then(instance::Listener::request) {
             if !open.is_empty() {
                 self.open(&open, 0);
