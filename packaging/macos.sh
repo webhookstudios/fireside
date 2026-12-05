@@ -24,8 +24,13 @@ for size in 16 32 128 256 512; do
 done
 iconutil -c icns "$ICONS" -o "$APP/Contents/Resources/fireside.icns"
 
-# The bundled libraries are built for this version of macOS or newer.
-NEEDS="$(sw_vers -productVersion | cut -d. -f1).0"
+python3 packaging/macos_bundle.py "$APP" "$(brew --prefix mpv)/lib/libmpv.2.dylib"
+
+# The newest macOS any part of the app insists on is what the whole app needs.
+NEEDS="$(for part in "$APP/Contents/MacOS/fireside" "$APP/Contents/Frameworks/"*.dylib; do
+    otool -l "$part" | awk '$1 == "cmd" {build = ($2 == "LC_BUILD_VERSION")} build && $1 == "minos" {print $2}'
+done | sort -t. -k1,1n -k2,2n | tail -1)"
+[ -n "$NEEDS" ] || { echo "couldn't read which macOS the app needs"; exit 1; }
 cat >"$APP/Contents/Info.plist" <<EOT
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -46,7 +51,6 @@ cat >"$APP/Contents/Info.plist" <<EOT
 </dict></plist>
 EOT
 
-python3 packaging/macos_bundle.py "$APP" "$(brew --prefix mpv)/lib/libmpv.2.dylib"
 codesign --force --sign - "$APP"
 
 DISK="$(mktemp -d)"

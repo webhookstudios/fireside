@@ -61,8 +61,9 @@ jobs:
 
   macos:
     if: inputs.only == 'all' || inputs.only == 'macos'
-    # The app runs on the macOS release it was built on, and newer.
-    runs-on: macos-latest
+    # The libraries come from Homebrew built for the machine's macOS, so an older
+    # machine gives an app that runs on more Macs. Homebrew has no Intel Mac builds.
+    runs-on: macos-15
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
