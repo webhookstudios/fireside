@@ -1,66 +1,63 @@
-# Fireside (Rust)
+# Fireside
 
-The rewrite of Fireside, the media player, in Rust, so one app can run on Linux, macOS and
-Windows. It's an early build (2.0.0-alpha.1). The released Fireside in `../fireside` is
-unchanged. This one is also called Fireside and replaces it once it's finished.
+*Part of the Sedge family of webhookstudios apps.*
 
-**Tested so far:** Linux (Ubuntu 26.04, GNOME on Wayland). The build check also compiles it
-and runs the unit tests on macOS and Windows, but it hasn't been used on either.
+A media player for Linux, Windows and Mac. Fireside plays videos, music, web streams and
+playlists, and keeps your library close by: videos as thumbnails, music by album and artist,
+favorite folders, saved playlists, and live TV from your own channel lists.
 
-## Install (no terminal)
+![A video playing with the floating control bar](docs/screenshots/video.png)
 
-Every installer brings playback with it or pulls it in, so nobody needs a terminal.
+## Download
 
-| System | File | Playback library |
+Get the newest version from the **[latest release](https://github.com/webhookstudios/fireside/releases/latest)**:
+
+| System | File | How to install |
 | --- | --- | --- |
-| Linux (Ubuntu 24.04 or newer, and Debian-style systems with `libmpv2`) | `.deb` | installed along with it |
-| Windows 10 and 11, 64-bit | `-windows-setup.exe`, or the portable `.zip` | inside the app |
-| macOS 11 or newer, Apple silicon and Intel | `.dmg` (one app for both) | inside the app |
+| Linux (Ubuntu 24.04 or newer, 64-bit Intel or AMD) | `fireside_<version>_amd64.deb` | Open it with your software installer. Grove also installs and updates it. |
+| Windows 10 and 11, 64-bit | `Fireside-<version>-windows-setup.exe` | Open it and follow the steps. There is also a portable `.zip`. |
+| Mac (Apple silicon or Intel), macOS 12 or newer | `Fireside-<version>-macos-universal.dmg` | Open it and drag Fireside to Applications. |
 
-The **Installers** workflow on GitHub (Actions › Installers › Run workflow) builds all
-three, or one you choose, and checks that each copy plays. A `.deb` can also be made here with
-`./build-deb.sh`; one built on this PC needs Ubuntu 26.04 or newer. It upgrades the earlier
-(1.x) Fireside package; to go back, install that package again.
+Everything Fireside needs comes with it or is installed alongside it.
 
-The Windows and Mac builds aren't signed with a paid certificate, so Windows SmartScreen and
-macOS ask for confirmation the first time (on a Mac: System Settings › Privacy & Security ›
-Open Anyway). The Mac libraries come from conda-forge.
+The Windows and Mac files aren't signed with a paid certificate, so your system asks you to
+confirm the first time. On Windows choose **More info**, then **Run anyway**. On a Mac, open
+Fireside once, then go to **System Settings › Privacy & Security** and choose **Open Anyway**.
 
-A copy run some other way on Ubuntu or Debian offers **Install it for me** when the library
-is missing. `fireside --self-check` plays a silent test sound without opening a window.
+## What it does
 
-## How it's put together
+- **Plays nearly anything:** MKV, MP4, WebM, AVI, MOV, MP3, FLAC, Ogg, Opus, AAC, WAV and
+  more, web streams (Ctrl+L) and `.m3u` / `.pls` lists.
+- **Library.** Videos and folders as thumbnails or a list. Star a folder to keep it under
+  Favorites.
+- **Music** by song, album or artist, with cover art, search, and gapless playback.
+- **Playlists** you make yourself, kept as `.m3u8` files.
+- **Continue watching:** videos you stopped partway pick up where you left off.
+- **Live TV** from your own channel lists.
+- **Casting** to a TV or speaker on your network.
+- **Mini player,** media keys, a sleep timer, snapshots and play-as-audio.
+- **Watching:** subtitles with timing, font and size; audio tracks; speed; frame step; a
+  ten-band equalizer with presets; picture adjustments; video size.
+- **Yours:** twelve themes and ten accent colors; floating, docked or minimal controls;
+  drifting embers, a warm glow or plain behind music.
 
-| Folder | What it is |
-| --- | --- |
-| `app/` | The window: pages, control bars, menus, and video drawn with OpenGL (egui) |
-| `crates/core/` | Everything that isn't drawing: player, queue, folders, music, pictures, channels, casting, settings |
-| `crates/mpv/` | A small safe layer over libmpv, loaded when the app starts |
-| `crates/theme/` | The Sedge look: the shared 12 themes and 10 accents, fonts and icons |
-| `packaging/` | The Windows and macOS installers |
-| `tools/licenses.py` | Regenerates the library license list shown in the app |
+![Videos as thumbnails](docs/screenshots/videos.png)
 
-Playback is [mpv](https://mpv.io)'s library. It isn't linked at build time, so building needs
-only Rust. `FIRESIDE_LIBMPV` names a particular library file to use.
+![Albums](docs/screenshots/albums.png)
 
-## Build and run
+![A song playing over drifting embers](docs/screenshots/music.png)
 
-```bash
-cargo run --release
-```
+![The mini player](docs/screenshots/mini.png)
 
-## Your data
-
-On Linux it lives where Fireside's always has. Settings go in a new file
-(`~/.config/fireside/preferences.json`), so the earlier version's own settings stay as they
-were; the first run reads its theme, volume, favorites, resume points and recent items.
-Playlists are shared. `FIRESIDE_PROFILE_DIR` puts everything in a folder of your choosing.
+![Settings](docs/screenshots/settings.png)
 
 ## Live TV
 
-Fireside comes with no channels. People add their own:
+Fireside comes with no channels, because what you can watch depends on where you live. Add
+your own:
 
-- **A channel list**: a text file ending in `.m3u` or `.m3u8`, with two lines per channel:
+- **A channel list**: a text file ending in `.m3u` or `.m3u8`, or its web address, with two
+  lines per channel:
 
   ```
   #EXTM3U
@@ -71,41 +68,70 @@ Fireside comes with no channels. People add their own:
 - **One channel at a time**: a name and its stream address (`https://`, `http://`,
   `rtsp://`, `rtmp://` and a few others).
 
-A list can also be added by its web address, and fetched again with **Update**. Channels can
-be marked as favorites, switched on and off, and removed one at a time or a whole list at
-once. Logos named in a list are downloaded (this can be turned off), and Live TV can be
-turned off altogether in Settings.
+Channels can be marked as favorites, switched on and off, and removed one at a time or a
+whole list at once. A list added by web address can be fetched again with **Update**. Logos
+named in a list are downloaded (this can be turned off), and Live TV can be turned off
+altogether in Settings. Only add sources you are allowed to watch.
 
-## Casting, mini player and media keys
+![Choosing channels](docs/screenshots/live-tv.png)
 
-- **Casting** sends what's playing to a DLNA / UPnP TV or speaker, or to a Chromecast, on the
-  same network. A file on this computer is shared with that device only, at a random address,
-  while casting. If a firewall is on, allow connections from your local network. It has been
-  tested against stand-ins, not yet on a real TV.
-- **Mini player** (Ctrl+M): a small window with the picture or cover art. On Linux, right-click
-  its title bar and choose Always on Top to keep it above other windows.
-- **Media keys** and the system's media controls: MPRIS on Linux (tested); the Windows and
-  macOS controls are built but untried.
+## Casting
 
-## Where it stands
+Casting sends what's playing to a DLNA / UPnP TV or speaker, or to a Chromecast, on the same
+network. A file on your computer is shared with that device only, at a random address, while
+casting. If a firewall is on, allow connections from your local network. Casting has been
+tested against stand-in devices; please report how your TV behaves.
 
-**Working:** video, music, streams and `.m3u`/`.pls` lists; queue with shuffle and repeat;
-videos and folders as a grid of thumbnails or a list; music by song, album and artist with
-cover art, over drifting embers, a warm glow or plain; favorites and saved playlists;
-continue watching and recent; resume; subtitles with timing, font and size; audio tracks;
-speed; frame step; equalizer with presets; picture adjustments; video size; snapshots; play
-as audio; sleep timer; gapless audio (mpv's); keeping the screen awake; drag and drop; your
-own Live TV channels with logos and favorites; casting; mini player; media keys; one window;
-floating, docked and minimal control bars; themes and accents; Settings; Legal & privacy.
+## Keys
 
-**Limits:**
+| Key | Does |
+| --- | --- |
+| Space or K | Play or pause |
+| Left / Right | Skip back or forward (Shift for six times as far) |
+| Up / Down, M | Volume, mute |
+| , and . | Step one frame |
+| [ ] = | Slower, faster, normal speed |
+| N / P | Next, previous |
+| V / B | Next subtitle / audio track |
+| G / H | Subtitles earlier / later |
+| A | Change the video size |
+| S | Snapshot |
+| F, Esc | Fullscreen, leave fullscreen |
+| F9 | Show the queue |
+| Ctrl+M | Mini player |
+| Ctrl+O / Ctrl+L / Ctrl+S | Open files / a web address / save the queue as a playlist |
 
-- Casting hasn't been tried on a real TV.
-- The Windows and Mac apps are built and checked by machine, but nobody has used them yet.
+On a Mac, use ⌘ in place of Ctrl.
 
-**Before sharing the packages:** the app is GPL, so this source has to be published where the
-people who get it can reach it. The wording under Legal & privacy (`app/src/ui/legal.rs`) is
-a plain-language draft and hasn't had a legal review.
+## Coming from Fireside 1.x
+
+Your theme, volume, favorites, resume points and recent items carry over on Linux, and your
+playlists are shared. Live TV now starts empty: add the channel list you'd like. The earlier
+version's settings file is left as it was, and its releases are still available.
+
+## How it's built
+
+Rust, with [egui](https://github.com/emilk/egui) for the interface and the
+[mpv](https://mpv.io) library for playback, loaded when the app starts.
+
+| Folder | What it is |
+| --- | --- |
+| `app/` | The window: pages, control bars, menus, and video drawn with OpenGL |
+| `crates/core/` | Everything that isn't drawing: player, queue, folders, music, pictures, channels, casting, settings |
+| `crates/mpv/` | A small safe layer over libmpv |
+| `crates/theme/` | The Sedge look: themes, accents, fonts and icons |
+| `packaging/` | The Windows and macOS installers |
+| `tools/licenses.py` | Regenerates the library license list shown in the app |
+
+```bash
+cargo run --release
+```
+
+Running from source needs the mpv library: `sudo apt install libmpv2` on Ubuntu,
+`brew install mpv` on a Mac, or `libmpv-2.dll` beside the program on Windows.
+`FIRESIDE_LIBMPV` names a particular library file. `./build-deb.sh` makes a `.deb`. The
+**Installers** workflow builds all three systems and checks that each copy plays; a version
+tag also publishes the release.
 
 ## Tests
 
@@ -121,12 +147,17 @@ FIRESIDE_TEST_MEDIA=/path/to/folder cargo test -p fireside-core --test playback 
 ```
 
 `FIRESIDE_SELFTEST=/path/for/pictures` makes the app visit its pages, save a picture of each
-and quit; add `FIRESIDE_SELFTEST_MEDIA=/path/to/video` to play something on the way and
-`FIRESIDE_SELFTEST_CHANNELS=/path/to/list.m3u` to try Live TV (also
-`FIRESIDE_SELFTEST_LIST_URL`, `FIRESIDE_SELFTEST_SONG` and `FIRESIDE_SELFTEST_TV`, the
-description address of a DLNA TV). Use it
-with `FIRESIDE_PROFILE_DIR` so your own data isn't touched.
+and quit; add `FIRESIDE_SELFTEST_MEDIA=/path/to/video` to play something on the way, and
+use `FIRESIDE_PROFILE_DIR` so your own data isn't touched.
+`fireside --self-check` plays a silent test sound without opening a window.
+
+## Your data
+
+On Linux: settings in `~/.config/fireside/preferences.json`; playlists and channels in
+`~/.local/share/fireside/`; thumbnails and the music list in `~/.cache/fireside/`. The Legal
+& privacy page in the app lists the folders on your system.
 
 ## License
 
-GPL-2.0-or-later. Young Serif and Public Sans are under the SIL Open Font License.
+GPL-2.0-or-later. The Young Serif and Public Sans fonts are under the SIL Open Font License.
+Libraries bundled with the Windows and Mac apps keep their own licenses, included in each.

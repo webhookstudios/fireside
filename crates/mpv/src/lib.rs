@@ -67,6 +67,10 @@ pub enum Event {
 
 type Wake = Box<dyn Fn() + Send + Sync>;
 
+/// Switches for mpv's scripts, which a library built without scripting doesn't have.
+/// There is then nothing to switch off.
+const SCRIPTING: &[&str] = &["load-scripts", "osc", "ytdl"];
+
 /// One mpv player. The client API may be called from any thread.
 pub struct Mpv {
     api: Arc<ffi::Api>,
@@ -105,6 +109,9 @@ impl Mpv {
             let (n, v) = (c_string(name)?, c_string(value)?);
             // SAFETY: valid handle and NUL-terminated strings.
             let code = unsafe { (mpv.api.set_option_string)(mpv.raw(), n.as_ptr(), v.as_ptr()) };
+            if code == ffi::ERROR_OPTION_NOT_FOUND && SCRIPTING.contains(name) {
+                continue;
+            }
             mpv.check(code, &format!("option {name}={value}"))?;
         }
         // SAFETY: valid, not yet initialized handle.

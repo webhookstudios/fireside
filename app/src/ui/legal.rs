@@ -12,7 +12,7 @@ use crate::app::{App, Dialog, LegalDoc, LegalTab};
 
 /// Change this whenever the wording below changes.
 const UPDATED: &str = "December 4, 2026";
-const SOURCE: &str = "https://github.com/webhookstudios";
+const SOURCE: &str = "https://github.com/webhookstudios/fireside";
 const WEBSITE_PRIVACY: &str = "https://webhookstudioapps.netlify.app/privacy";
 
 const GPL: &str = include_str!("../../../LICENSE");
@@ -110,8 +110,7 @@ const TERMS: &[Part] = &[
     Heading("No warranty"),
     Text(
         "Fireside is provided “as is”, without warranty of any kind, either express or implied, \
-         including merchantability and fitness for a particular purpose. This is also a preview \
-         version: things may change or not work.",
+         including merchantability and fitness for a particular purpose.",
     ),
     Heading("Limitation of liability"),
     Text(
@@ -251,7 +250,7 @@ fn licenses(app: &mut App, ui: &mut Ui) {
         ],
     );
     ui.add_space(6.0);
-    ui.hyperlink_to("Source code from webhookstudios", SOURCE);
+    ui.hyperlink_to("Source code", SOURCE);
     ui.add_space(8.0);
     ui.horizontal_wrapped(|ui| {
         for (doc, name) in [

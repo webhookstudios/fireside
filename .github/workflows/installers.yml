@@ -1,7 +1,10 @@
-# Builds the installers, and proves each installed copy can play. Run by hand (Actions >
-# Installers > Run workflow); macOS minutes are the costly ones.
+# Builds the installers, and proves each installed copy can play. Runs by hand (Actions >
+# Installers > Run workflow), or on a version tag (v2.0.0), which also publishes the
+# release once every check has passed.
 name: Installers
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       only:
@@ -16,7 +19,7 @@ concurrency:
 
 jobs:
   windows:
-    if: inputs.only == 'all' || inputs.only == 'windows'
+    if: github.event_name == 'push' || inputs.only == 'all' || inputs.only == 'windows'
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -60,7 +63,7 @@ jobs:
             dist/*-windows-portable.zip
 
   macos:
-    if: inputs.only == 'all' || inputs.only == 'macos'
+    if: github.event_name == 'push' || inputs.only == 'all' || inputs.only == 'macos'
     # One app for Apple and Intel processors; the libraries come from conda-forge.
     runs-on: macos-15
     timeout-minutes: 40
@@ -140,7 +143,7 @@ jobs:
           Fireside.app/Contents/MacOS/fireside --self-check
 
   linux:
-    if: inputs.only == 'all' || inputs.only == 'linux'
+    if: github.event_name == 'push' || inputs.only == 'all' || inputs.only == 'linux'
     # Built on an older release so the package installs there and on newer ones.
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -154,3 +157,25 @@ jobs:
         with:
           name: Fireside-linux
           path: dist/*.deb
+
+  release:
+    # Only for a version tag, and only when every system built and passed.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos, intel, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Fireside-{windows,macos,linux}
+          path: files
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l files
+          test "$(ls files/*.deb files/*.dmg files/*-windows-setup.exe files/*-windows-portable.zip | wc -l)" -eq 4
+          gh release create "$GITHUB_REF_NAME" files/* --verify-tag --latest \
+            --title "Fireside ${GITHUB_REF_NAME#v}" --notes-file RELEASE-NOTES.md

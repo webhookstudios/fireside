@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 
 use crate::Error;
 
+pub const ERROR_OPTION_NOT_FOUND: c_int = -5;
+
 pub const FORMAT_STRING: c_int = 1;
 pub const FORMAT_FLAG: c_int = 3;
 pub const FORMAT_INT64: c_int = 4;
