@@ -27,10 +27,10 @@
 
 use crate::themes;
 use eframe::egui;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// A theme choice: theme id, light/dark/system, accent ("" = the theme's own).
@@ -43,13 +43,22 @@ pub struct Look {
 
 impl Default for Look {
     fn default() -> Self {
-        Self { theme: "sedge".into(), scheme: "system".into(), accent: String::new() }
+        Self {
+            theme: "sedge".into(),
+            scheme: "system".into(),
+            accent: String::new(),
+        }
     }
 }
 
 impl Look {
     pub fn of(theme: &str, scheme: &str, accent: &str) -> Self {
-        Self { theme: theme.into(), scheme: scheme.into(), accent: accent.into() }.clean()
+        Self {
+            theme: theme.into(),
+            scheme: scheme.into(),
+            accent: accent.into(),
+        }
+        .clean()
     }
 
     pub fn is_default(&self) -> bool {
@@ -80,7 +89,10 @@ impl Look {
 }
 
 pub fn theme_label(id: &str) -> &'static str {
-    themes().into_iter().find(|(t, _)| *t == id).map_or("Sedge", |(_, l)| l)
+    themes()
+        .into_iter()
+        .find(|(t, _)| *t == id)
+        .map_or("Sedge", |(_, l)| l)
 }
 
 // ---------------------------------------------------------------- files
@@ -134,22 +146,30 @@ fn write(path: &Path, map: Map<String, Value>) {
         let _ = std::fs::create_dir_all(parent);
     }
     let tmp = path.with_extension("json.tmp");
-    if let Ok(text) = serde_json::to_string_pretty(&Value::Object(map)) {
-        if std::fs::write(&tmp, text).is_ok() {
-            let _ = std::fs::rename(&tmp, path);
-        }
+    let Ok(text) = serde_json::to_string_pretty(&Value::Object(map)) else {
+        return;
+    };
+    if std::fs::write(&tmp, text).is_ok() {
+        let _ = std::fs::rename(&tmp, path);
     }
 }
 
 fn now_secs() -> u64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
+    UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs())
 }
 
 /// The shared look, if anyone has set one.
 pub fn load_shared() -> Option<Look> {
     let m = read(&theme_path()?)?;
     let s = |k: &str| m.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    Some(Look { theme: s("theme"), scheme: s("scheme"), accent: s("accent") }.clean())
+    Some(
+        Look {
+            theme: s("theme"),
+            scheme: s("scheme"),
+            accent: s("accent"),
+        }
+        .clean(),
+    )
 }
 
 /// Makes `look` the shared look; every app that follows switches to it.
@@ -196,12 +216,21 @@ pub fn list_apps() -> Vec<AppEntry> {
         if path.extension().and_then(|x| x.to_str()) != Some("json") {
             continue;
         }
-        let Some(id) = path.file_stem().and_then(|s| s.to_str()).map(str::to_string) else { continue };
+        let Some(id) = path.file_stem().and_then(|s| s.to_str()).map(str::to_string) else {
+            continue;
+        };
         let Some(m) = read(&path) else { continue };
-        let name = m.get("name").and_then(Value::as_str).map_or_else(|| id.rsplit('.').next().unwrap_or(&id).to_string(), str::to_string);
-        out.push(AppEntry { id, name, follow: m.get("follow").and_then(Value::as_bool).unwrap_or(true) });
+        let name = m.get("name").and_then(Value::as_str).map_or_else(
+            || id.rsplit('.').next().unwrap_or(&id).to_string(),
+            str::to_string,
+        );
+        out.push(AppEntry {
+            id,
+            name,
+            follow: m.get("follow").and_then(Value::as_bool).unwrap_or(true),
+        });
     }
-    out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    out.sort_by_key(|a| a.name.to_lowercase());
     out
 }
 
@@ -234,7 +263,11 @@ fn grove_command() -> Option<(PathBuf, Vec<String>)> {
     if !exe.exists() {
         return None;
     }
-    let args = m.get("args").and_then(Value::as_array).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
+    let args = m
+        .get("args")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+        .unwrap_or_default();
     Some((exe, args))
 }
 
@@ -247,7 +280,9 @@ pub fn open_grove() -> bool {
 }
 
 fn mtime(p: &Option<PathBuf>) -> Option<SystemTime> {
-    p.as_ref().and_then(|p| std::fs::metadata(p).ok()).and_then(|m| m.modified().ok())
+    p.as_ref()
+        .and_then(|p| std::fs::metadata(p).ok())
+        .and_then(|m| m.modified().ok())
 }
 
 // ---------------------------------------------------------------- the follower
@@ -283,7 +318,14 @@ pub struct Follower {
 impl Follower {
     /// `existing_user`: the app had saved settings before (so this is an update, not a new install).
     /// Nobody's look changes on update: an app whose look differs from the shared one keeps its own.
-    pub fn new(app_id: &str, name: &str, theme: &mut String, scheme: &mut String, accent: &mut String, existing_user: bool) -> Self {
+    pub fn new(
+        app_id: &str,
+        name: &str,
+        theme: &mut String,
+        scheme: &mut String,
+        accent: &mut String,
+        existing_user: bool,
+    ) -> Self {
         let own = Look::of(theme, scheme, accent);
         let mut greet = false;
         let mut welcome = false;
@@ -308,10 +350,8 @@ impl Follower {
                 f
             }
         };
-        if follow {
-            if let Some(sh) = load_shared() {
-                sh.put(theme, scheme, accent);
-            }
+        if let Some(sh) = load_shared().filter(|_| follow) {
+            sh.put(theme, scheme, accent);
         }
         Self {
             app_id: app_id.into(),
@@ -330,7 +370,13 @@ impl Follower {
     }
 
     /// Picks up changes other apps (or Grove) made. True when this app's look changed.
-    pub fn poll(&mut self, ctx: &egui::Context, theme: &mut String, scheme: &mut String, accent: &mut String) -> bool {
+    pub fn poll(
+        &mut self,
+        ctx: &egui::Context,
+        theme: &mut String,
+        scheme: &mut String,
+        accent: &mut String,
+    ) -> bool {
         if !self.watching {
             self.watching = true;
             self.watch(ctx.clone());
@@ -344,13 +390,9 @@ impl Follower {
         if let Some(f) = load_follow(&self.app_id) {
             self.follow = f;
         }
-        if self.follow {
-            if let Some(sh) = load_shared() {
-                if sh != Look::of(theme, scheme, accent) {
-                    sh.put(theme, scheme, accent);
-                    return true;
-                }
-            }
+        if let Some(sh) = load_shared().filter(|sh| self.follow && *sh != Look::of(theme, scheme, accent)) {
+            sh.put(theme, scheme, accent);
+            return true;
         }
         false
     }
@@ -358,19 +400,26 @@ impl Follower {
     /// A small thread looks at the files' times once a second and wakes the app when one changed.
     fn watch(&self, ctx: egui::Context) {
         let dirty = Arc::clone(&self.dirty);
-        let paths = [theme_path(), apps_dir(), app_path(&self.app_id), dir().map(|d| d.join("grove.json"))];
-        let _ = std::thread::Builder::new().name("sedge-shared-theme".into()).spawn(move || {
-            let mut last: Vec<_> = paths.iter().map(mtime).collect();
-            loop {
-                std::thread::sleep(Duration::from_secs(1));
-                let now: Vec<_> = paths.iter().map(mtime).collect();
-                if now != last {
-                    last = now;
-                    dirty.store(true, Ordering::Relaxed);
-                    ctx.request_repaint();
+        let paths = [
+            theme_path(),
+            apps_dir(),
+            app_path(&self.app_id),
+            dir().map(|d| d.join("grove.json")),
+        ];
+        let _ = std::thread::Builder::new()
+            .name("sedge-shared-theme".into())
+            .spawn(move || {
+                let mut last: Vec<_> = paths.iter().map(mtime).collect();
+                loop {
+                    std::thread::sleep(Duration::from_secs(1));
+                    let now: Vec<_> = paths.iter().map(mtime).collect();
+                    if now != last {
+                        last = now;
+                        dirty.store(true, Ordering::Relaxed);
+                        ctx.request_repaint();
+                    }
                 }
-            }
-        });
+            });
     }
 
     /// Call after the user picked a theme, light/dark or color in this app.

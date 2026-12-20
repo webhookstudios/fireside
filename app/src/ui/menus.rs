@@ -54,7 +54,11 @@ fn swatch(
 
 /// Theme, light or dark, and accent: at the top of the main menu and in Settings.
 pub fn theme_choices(app: &mut App, ui: &mut Ui) {
-    let before = (app.settings.theme.clone(), app.settings.scheme.clone(), app.settings.accent.clone());
+    let before = (
+        app.settings.theme.clone(),
+        app.settings.scheme.clone(),
+        app.settings.accent.clone(),
+    );
     theme_swatches(app, ui);
     let s = &app.settings;
     if (&s.theme, &s.scheme, &s.accent) != (&before.0, &before.1, &before.2) {
@@ -67,20 +71,28 @@ pub fn theme_fold(app: &mut App, ui: &mut Ui) {
     let p = app.palette;
     let width = ui.available_width();
     let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
-    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, app.follower.open, "Themes"));
+    response
+        .widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, app.follower.open, "Themes"));
     if response.clicked() {
         app.follower.open = !app.follower.open;
     }
     if response.hovered() {
-        ui.painter().rect_filled(rect, CornerRadius::same(6), fade(p.window_fg, 16));
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(6), fade(p.window_fg, 16));
     }
     let y = rect.center().y;
     let c = egui::pos2(rect.left() + 10.0, y);
     let stroke = Stroke::new(1.6, p.muted);
     if app.follower.open {
-        ui.painter().line(vec![c + vec2(-4.0, -2.0), c + vec2(0.0, 2.0), c + vec2(4.0, -2.0)], stroke);
+        ui.painter().line(
+            vec![c + vec2(-4.0, -2.0), c + vec2(0.0, 2.0), c + vec2(4.0, -2.0)],
+            stroke,
+        );
     } else {
-        ui.painter().line(vec![c + vec2(-2.0, -4.0), c + vec2(2.0, 0.0), c + vec2(-2.0, 4.0)], stroke);
+        ui.painter().line(
+            vec![c + vec2(-2.0, -4.0), c + vec2(2.0, 0.0), c + vec2(-2.0, 4.0)],
+            stroke,
+        );
     }
     let name = sedge_theme::shared::theme_label(&app.settings.theme);
     ui.painter().text(
@@ -90,11 +102,18 @@ pub fn theme_fold(app: &mut App, ui: &mut Ui) {
         egui::FontId::new(14.0, sedge_theme::strong()),
         p.window_fg,
     );
-    let sample = sedge_theme::palette(&app.settings.theme, &app.settings.scheme, &app.settings.accent, p.dark);
+    let sample = sedge_theme::palette(
+        &app.settings.theme,
+        &app.settings.scheme,
+        &app.settings.accent,
+        p.dark,
+    );
     let dot = egui::pos2(rect.right() - 14.0, y);
     ui.painter().circle_filled(dot, 8.0, sample.window_bg);
-    ui.painter().circle_filled(dot + vec2(3.0, 3.0), 3.5, sample.accent_bg);
-    ui.painter().circle_stroke(dot, 8.0, Stroke::new(1.0, fade(p.window_fg, 60)));
+    ui.painter()
+        .circle_filled(dot + vec2(3.0, 3.0), 3.5, sample.accent_bg);
+    ui.painter()
+        .circle_stroke(dot, 8.0, Stroke::new(1.0, fade(p.window_fg, 60)));
     if app.follower.open {
         theme_choices(app, ui);
         ui.add_space(4.0);
@@ -121,7 +140,10 @@ pub fn follow_row(app: &mut App, ui: &mut Ui) {
                 ui.label(egui::RichText::new(line).small().color(p.muted));
                 if f.grove {
                     ui.label(egui::RichText::new("·").small().color(p.muted));
-                    let link = ui.add(egui::Label::new(egui::RichText::new("Manage in Grove").small().color(p.accent)).sense(Sense::click()));
+                    let link = ui.add(
+                        egui::Label::new(egui::RichText::new("Manage in Grove").small().color(p.accent))
+                            .sense(Sense::click()),
+                    );
                     if link.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                         sedge_theme::shared::open_grove();
                     }
@@ -158,17 +180,35 @@ pub fn theme_overlays(app: &mut App, ctx: &egui::Context) {
                 .anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -90.0))
                 .order(egui::Order::Foreground)
                 .show(ctx, |ui| {
-                    egui::Frame::new().fill(p.window_fg).corner_radius(18).inner_margin(egui::Margin { left: 16, right: 10, top: 8, bottom: 8 }).show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            let name = sedge_theme::shared::theme_label(&app.settings.theme);
-                            ui.label(egui::RichText::new(format!("Using your {name} theme")).color(p.window_bg));
-                            let b = egui::Button::new(egui::RichText::new("Change").family(sedge_theme::strong()).color(p.accent_fg)).fill(p.accent_bg).corner_radius(12);
-                            if ui.add(b).clicked() {
-                                app.follower.modal = Some(Modal::Change);
-                                app.follower.greet_until = None;
-                            }
+                    egui::Frame::new()
+                        .fill(p.window_fg)
+                        .corner_radius(18)
+                        .inner_margin(egui::Margin {
+                            left: 16,
+                            right: 10,
+                            top: 8,
+                            bottom: 8,
+                        })
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                let name = sedge_theme::shared::theme_label(&app.settings.theme);
+                                ui.label(
+                                    egui::RichText::new(format!("Using your {name} theme"))
+                                        .color(p.window_bg),
+                                );
+                                let b = egui::Button::new(
+                                    egui::RichText::new("Change")
+                                        .family(sedge_theme::strong())
+                                        .color(p.accent_fg),
+                                )
+                                .fill(p.accent_bg)
+                                .corner_radius(12);
+                                if ui.add(b).clicked() {
+                                    app.follower.modal = Some(Modal::Change);
+                                    app.follower.greet_until = None;
+                                }
+                            });
                         });
-                    });
                 });
         }
     }

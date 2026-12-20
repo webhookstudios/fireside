@@ -1260,7 +1260,8 @@ impl App {
     fn apply_theme(&mut self, ctx: &egui::Context) {
         // Another app (or Grove) changed the shared look; the settings save themselves.
         let s = &mut self.settings;
-        self.follower.poll(ctx, &mut s.theme, &mut s.scheme, &mut s.accent);
+        self.follower
+            .poll(ctx, &mut s.theme, &mut s.scheme, &mut s.accent);
         // egui follows the system until told otherwise, which is how its choice is read.
         let system_dark = ctx.system_theme().is_none_or(|t| t == egui::Theme::Dark);
         let key = (
