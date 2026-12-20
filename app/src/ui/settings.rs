@@ -64,6 +64,7 @@ pub fn chips(app: &App, ui: &mut Ui, value: &mut String, choices: &[(&str, &str)
 fn appearance(app: &mut App, ui: &mut Ui) {
     let p = app.palette;
     menus::theme_choices(app, ui);
+    menus::follow_row(app, ui);
 
     section(ui, &p, "Control bar");
     let mut style = app.settings.controls.clone();

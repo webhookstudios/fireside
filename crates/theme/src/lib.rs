@@ -4,6 +4,8 @@
 //! Sedge app uses. Change it there and copy it over.
 
 pub mod icons;
+/// The shared theme (copied from sedge-design/rust/shared.rs).
+pub mod shared;
 
 use std::sync::{Arc, LazyLock};
 

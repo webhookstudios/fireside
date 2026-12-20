@@ -689,6 +689,7 @@ fn playlist_exists(app: &App, name: &str) -> bool {
 }
 
 fn toast(app: &mut App, ctx: &egui::Context) {
+    menus::theme_overlays(app, ctx);
     let Some(text) = app.notice().map(str::to_string) else {
         return;
     };

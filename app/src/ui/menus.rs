@@ -54,6 +54,160 @@ fn swatch(
 
 /// Theme, light or dark, and accent: at the top of the main menu and in Settings.
 pub fn theme_choices(app: &mut App, ui: &mut Ui) {
+    let before = (app.settings.theme.clone(), app.settings.scheme.clone(), app.settings.accent.clone());
+    theme_swatches(app, ui);
+    let s = &app.settings;
+    if (&s.theme, &s.scheme, &s.accent) != (&before.0, &before.1, &before.2) {
+        app.follower.picked(&s.theme, &s.scheme, &s.accent);
+    }
+}
+
+/// The main menu's "Themes · Ember" header; the choices open under it.
+pub fn theme_fold(app: &mut App, ui: &mut Ui) {
+    let p = app.palette;
+    let width = ui.available_width();
+    let (rect, response) = ui.allocate_exact_size(vec2(width, 30.0), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, app.follower.open, "Themes"));
+    if response.clicked() {
+        app.follower.open = !app.follower.open;
+    }
+    if response.hovered() {
+        ui.painter().rect_filled(rect, CornerRadius::same(6), fade(p.window_fg, 16));
+    }
+    let y = rect.center().y;
+    let c = egui::pos2(rect.left() + 10.0, y);
+    let stroke = Stroke::new(1.6, p.muted);
+    if app.follower.open {
+        ui.painter().line(vec![c + vec2(-4.0, -2.0), c + vec2(0.0, 2.0), c + vec2(4.0, -2.0)], stroke);
+    } else {
+        ui.painter().line(vec![c + vec2(-2.0, -4.0), c + vec2(2.0, 0.0), c + vec2(-2.0, 4.0)], stroke);
+    }
+    let name = sedge_theme::shared::theme_label(&app.settings.theme);
+    ui.painter().text(
+        egui::pos2(rect.left() + 24.0, y),
+        egui::Align2::LEFT_CENTER,
+        format!("Themes  ·  {name}"),
+        egui::FontId::new(14.0, sedge_theme::strong()),
+        p.window_fg,
+    );
+    let sample = sedge_theme::palette(&app.settings.theme, &app.settings.scheme, &app.settings.accent, p.dark);
+    let dot = egui::pos2(rect.right() - 14.0, y);
+    ui.painter().circle_filled(dot, 8.0, sample.window_bg);
+    ui.painter().circle_filled(dot + vec2(3.0, 3.0), 3.5, sample.accent_bg);
+    ui.painter().circle_stroke(dot, 8.0, Stroke::new(1.0, fade(p.window_fg, 60)));
+    if app.follower.open {
+        theme_choices(app, ui);
+        ui.add_space(4.0);
+        follow_row(app, ui);
+    }
+}
+
+/// "Apply to all apps": on, a theme picked here changes every Sedge app that follows.
+pub fn follow_row(app: &mut App, ui: &mut Ui) {
+    let p = app.palette;
+    ui.horizontal(|ui| {
+        ui.vertical(|ui| {
+            ui.label(egui::RichText::new("Apply to all apps").family(sedge_theme::strong()));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let f = &app.follower;
+                let line = if !f.follow {
+                    "Only Fireside uses this look".to_string()
+                } else if f.following > 1 {
+                    format!("{} apps follow", f.following)
+                } else {
+                    "Apps you install later use it too".to_string()
+                };
+                ui.label(egui::RichText::new(line).small().color(p.muted));
+                if f.grove {
+                    ui.label(egui::RichText::new("·").small().color(p.muted));
+                    let link = ui.add(egui::Label::new(egui::RichText::new("Manage in Grove").small().color(p.accent)).sense(Sense::click()));
+                    if link.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        sedge_theme::shared::open_grove();
+                    }
+                }
+            });
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if super::widgets::switch(ui, &p, app.follower.follow, "Apply to all apps")
+                .on_hover_text("Keep the same look in every Sedge app")
+                .clicked()
+            {
+                let s = &app.settings;
+                let on = !app.follower.follow;
+                app.follower.set_follow(on, &s.theme, &s.scheme, &s.accent);
+            }
+        });
+    });
+}
+
+/// The once-ever "Pick a look" popup, the theme dialog, and the short "Using your … theme" note.
+pub fn theme_overlays(app: &mut App, ctx: &egui::Context) {
+    use sedge_theme::shared::Modal;
+    let p = app.palette;
+    if app.follower.greet {
+        app.follower.greet = false;
+        app.follower.greet_until = Some(Instant::now() + Duration::from_secs(7));
+    }
+    if let Some(until) = app.follower.greet_until {
+        if Instant::now() >= until || app.follower.modal.is_some() {
+            app.follower.greet_until = None;
+        } else {
+            ctx.request_repaint_after(until - Instant::now());
+            egui::Area::new(egui::Id::unique("fireside-theme-greet"))
+                .anchor(egui::Align2::CENTER_BOTTOM, vec2(0.0, -90.0))
+                .order(egui::Order::Foreground)
+                .show(ctx, |ui| {
+                    egui::Frame::new().fill(p.window_fg).corner_radius(18).inner_margin(egui::Margin { left: 16, right: 10, top: 8, bottom: 8 }).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let name = sedge_theme::shared::theme_label(&app.settings.theme);
+                            ui.label(egui::RichText::new(format!("Using your {name} theme")).color(p.window_bg));
+                            let b = egui::Button::new(egui::RichText::new("Change").family(sedge_theme::strong()).color(p.accent_fg)).fill(p.accent_bg).corner_radius(12);
+                            if ui.add(b).clicked() {
+                                app.follower.modal = Some(Modal::Change);
+                                app.follower.greet_until = None;
+                            }
+                        });
+                    });
+                });
+        }
+    }
+    let Some(kind) = app.follower.modal else { return };
+    if kind == Modal::Welcome && !sedge_theme::shared::welcome_shown() {
+        sedge_theme::shared::mark_welcome(&app.follower.app_id);
+    }
+    let mut done = false;
+    let response = egui::Modal::new(egui::Id::unique("fireside-theme-modal"))
+        .frame(egui::Frame::popup(&ctx.global_style()).inner_margin(20))
+        .show(ctx, |ui| {
+            ui.set_width(300.0);
+            let title = if kind == Modal::Welcome { "Pick a look" } else { "Theme" };
+            ui.label(egui::RichText::new(title).family(sedge_theme::display()).size(22.0));
+            let note = if kind == Modal::Welcome {
+                "It applies to every Sedge app, including ones you install later. You can change it in any app's menu."
+            } else {
+                "Change it here, or in any app's menu."
+            };
+            ui.label(egui::RichText::new(note).small().color(p.muted));
+            ui.add_space(6.0);
+            theme_choices(app, ui);
+            if kind == Modal::Change {
+                ui.add_space(4.0);
+                follow_row(app, ui);
+            }
+            ui.add_space(10.0);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if super::widgets::primary(ui, &p, "Done").clicked() {
+                    done = true;
+                }
+            });
+        });
+    if done || response.should_close() {
+        app.follower.modal = None;
+    }
+}
+
+fn theme_swatches(app: &mut App, ui: &mut Ui) {
     let p = app.palette;
     section(ui, &p, "Theme");
     ui.horizontal_wrapped(|ui| {
@@ -98,7 +252,7 @@ pub fn theme_choices(app: &mut App, ui: &mut Ui) {
 pub fn main_menu(app: &mut App, ui: &mut Ui) {
     let p = app.palette;
     ui.set_width(250.0);
-    theme_choices(app, ui);
+    theme_fold(app, ui);
     ui.separator();
     if ui.button("Settings").clicked() {
         app.go(Page::Settings);

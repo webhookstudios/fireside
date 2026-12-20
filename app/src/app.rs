@@ -173,6 +173,9 @@ pub enum Message {
 pub struct App {
     pub paths: Paths,
     pub settings: Settings,
+    /// Keeps Fireside in the shared Sedge look (webhookstudios/theme.json); `open` is the main
+    /// menu's themes fold.
+    pub follower: sedge_theme::shared::Follower,
     saved_settings: Settings,
     save_due: Option<Instant>,
     /// `None` when libmpv is missing; `problem` then says why.
@@ -262,7 +265,16 @@ impl App {
         if let Some(old) = import::OldDirs::find() {
             import::first_run(&old, &paths);
         }
-        let settings: Settings = store::load::<Settings>(&paths.settings).sanitized();
+        let existed = paths.settings.exists();
+        let mut settings: Settings = store::load::<Settings>(&paths.settings).sanitized();
+        let follower = sedge_theme::shared::Follower::new(
+            "io.github.webhookstudios.Fireside",
+            "Fireside",
+            &mut settings.theme,
+            &mut settings.scheme,
+            &mut settings.accent,
+            existed,
+        );
         let history: History = store::load(&paths.history);
 
         sedge_theme::install_fonts(&cc.egui_ctx);
@@ -310,6 +322,7 @@ impl App {
         }
         let mut app = App {
             settings_tab: SettingsTab::Appearance,
+            follower,
             settings_back: Page::Home,
             applied: settings.clone(),
             awake: Awake::default(),
@@ -1245,6 +1258,9 @@ impl App {
     }
 
     fn apply_theme(&mut self, ctx: &egui::Context) {
+        // Another app (or Grove) changed the shared look; the settings save themselves.
+        let s = &mut self.settings;
+        self.follower.poll(ctx, &mut s.theme, &mut s.scheme, &mut s.accent);
         // egui follows the system until told otherwise, which is how its choice is read.
         let system_dark = ctx.system_theme().is_none_or(|t| t == egui::Theme::Dark);
         let key = (
