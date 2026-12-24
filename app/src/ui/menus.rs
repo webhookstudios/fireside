@@ -422,7 +422,10 @@ pub fn adjust(app: &mut App, ui: &mut Ui) {
             ui.vertical(|ui| {
                 ui.set_width(31.0);
                 let slider = egui::Slider::new(gain, -12.0..=12.0).vertical().show_value(false);
-                if sedge_theme::slider(ui, slider).on_hover_text(format!("{gain:+.0} dB")).changed() {
+                if sedge_theme::slider(ui, slider)
+                    .on_hover_text(format!("{gain:+.0} dB"))
+                    .changed()
+                {
                     app.settings.eq_on = true;
                     app.settings.eq_preset = "custom".into();
                 }
@@ -447,7 +450,10 @@ pub fn adjust(app: &mut App, ui: &mut Ui) {
         (&mut s.gamma, -1.0, 1.0, "Gamma"),
         (&mut s.hue, -1.0, 1.0, "Hue"),
     ] {
-        sedge_theme::slider(ui, egui::Slider::new(value, low..=high).show_value(false).text(name));
+        sedge_theme::slider(
+            ui,
+            egui::Slider::new(value, low..=high).show_value(false).text(name),
+        );
     }
     if ui.button("Reset picture").clicked() {
         app.settings.reset_picture();
