@@ -276,6 +276,22 @@ pub fn apply(ctx: &egui::Context, p: &Palette) {
     });
 }
 
+/// A slider with a small knob. Use this, never a bare `ui.add(egui::Slider…)`: that one sizes
+/// its knob from the button height, which is far too big here.
+pub fn slider(ui: &mut egui::Ui, slider: egui::Slider<'_>) -> egui::Response {
+    ui.scope(|ui| {
+        // The number beside it gets the same height, or it would hang below the track.
+        ui.spacing_mut().interact_size.y = 20.0;
+        ui.spacing_mut().button_padding.y = 1.0;
+        ui.visuals_mut().handle_shape = egui::style::HandleShape::Circle;
+        // A track that shows against the panel even when the value is at zero.
+        let track = ui.visuals().weak_text_color().gamma_multiply(0.5);
+        ui.visuals_mut().widgets.inactive.bg_fill = track;
+        ui.add(slider)
+    })
+    .inner
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

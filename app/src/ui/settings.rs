@@ -30,7 +30,8 @@ fn toggle(app: &App, ui: &mut Ui, value: &mut bool, label: &str, about: &str) {
 fn amount(ui: &mut Ui, value: &mut f64, range: RangeInclusive<f64>, label: &str, unit: &str, step: f64) {
     ui.label(label);
     ui.spacing_mut().slider_width = 220.0;
-    ui.add(
+    sedge_theme::slider(
+        ui,
         egui::Slider::new(value, range)
             .step_by(step)
             .fixed_decimals(0)
