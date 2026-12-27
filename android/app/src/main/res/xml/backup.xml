@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings, playlists and channels. Pictures are made again on the new phone. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="fireside/settings.json" />
+        <include domain="file" path="fireside/channels.json" />
+        <include domain="file" path="fireside/history.json" />
+        <include domain="file" path="fireside/playlists" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="fireside/settings.json" />
+        <include domain="file" path="fireside/channels.json" />
+        <include domain="file" path="fireside/history.json" />
+        <include domain="file" path="fireside/playlists" />
+        <include domain="file" path="fireside/folder-covers" />
+    </device-transfer>
+</data-extraction-rules>

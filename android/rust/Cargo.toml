@@ -1,0 +1,27 @@
+[package]
+name = "fireside-mobile"
+version = "1.0.0"
+edition = "2024"
+license = "GPL-2.0-or-later"
+description = "Fireside's shared code, reachable from Android"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[workspace]
+
+[dependencies]
+fireside-core = { path = "../../crates/core" }
+jni = "0.21"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+ureq = "3"
+
+[dev-dependencies]
+# The pretend TV in examples/tv.rs, which answers searches the way a real one does.
+mdns-sd = "0.22"
+
+[profile.release]
+lto = "thin"
+strip = true
