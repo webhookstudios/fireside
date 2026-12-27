@@ -115,6 +115,8 @@ fun NowPlaying(now: Now, drag: Modifier, open: Boolean, onClose: () -> Unit, onG
         if (settings.backdrop != "plain") Hearth(now.playing, Modifier.fillMaxSize().alpha(if (sedge.dark) 0.8f else 0.55f), embers = settings.backdrop == "embers")
         val sideways = maxWidth > maxHeight
         val art = if (sideways) minOf(maxHeight - 110.dp, maxWidth * 0.38f) else minOf(maxWidth - 72.dp, maxHeight * 0.42f, 420.dp)
+        // A folded phone's cover screen or half a screen: too narrow for the buttons beside the cover, too low for them under it.
+        val small = if (sideways) maxWidth - art - 80.dp < BUTTONS else maxHeight < 580.dp
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 GlyphButton(R.drawable.ph_caret_down, "Close player", onClick = onClose)
@@ -125,14 +127,23 @@ fun NowPlaying(now: Now, drag: Modifier, open: Boolean, onClose: () -> Unit, onG
                 GlyphButton(R.drawable.ph_queue, "Queue") { onGo { it.to("queue") } }
             }
             val grow by animateFloatAsState(if (now.wantsToPlay) 1f else 0.93f, spring(dampingRatio = 0.7f, stiffness = 260f), label = "cover")
-            if (sideways) Row(Modifier.weight(1f).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (small) Column(Modifier.weight(1f).align(Alignment.CenterHorizontally).widthIn(max = 520.dp).padding(horizontal = 24.dp).padding(bottom = 8.dp)) {
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                    val side = minOf(maxHeight - 8.dp, maxWidth * 0.42f)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (side >= 40.dp) Cover(now.art, now.coverName(), Modifier.padding(end = 16.dp).size(side).scale(grow), round = 16.dp, letter = 48)
+                        Heading(now, onGo, Modifier.weight(1f), lines = if (side < 72.dp) 1 else 2)
+                    }
+                }
+                Controls(now, { sheet = it }, onGo, roomy = false)
+            } else if (sideways) Row(Modifier.weight(1f).padding(horizontal = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                 Cover(now.art, now.coverName(), Modifier.size(art).scale(grow), round = 24.dp, letter = 100)
-                Column(Modifier.weight(1f).padding(start = 32.dp), verticalArrangement = Arrangement.Center) { Controls(now, { sheet = it }, onGo, roomy = false) }
+                Column(Modifier.weight(1f).padding(start = 32.dp), verticalArrangement = Arrangement.Center) { Heading(now, onGo); Controls(now, { sheet = it }, onGo, roomy = false) }
             } else Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.weight(0.6f))
                 Cover(now.art, now.coverName(), Modifier.size(art).scale(grow), round = 24.dp, letter = 120)
                 Spacer(Modifier.weight(0.8f))
-                Column(Modifier.widthIn(max = 520.dp).padding(horizontal = 26.dp)) { Controls(now, { sheet = it }, onGo, roomy = true) }
+                Column(Modifier.widthIn(max = 520.dp).padding(horizontal = 26.dp)) { Heading(now, onGo); Controls(now, { sheet = it }, onGo, roomy = true) }
                 Spacer(Modifier.weight(0.5f))
             }
         }
@@ -152,15 +163,16 @@ private fun whence(now: Now) = when (now.from.substringBefore('/')) {
     else -> ""
 }
 
+/** The room the row around the play button needs at full size. */
+private val BUTTONS = 302.dp
+
 @Composable
-private fun Controls(now: Now, onSheet: (String) -> Unit, onGo: ((Go) -> Unit) -> Unit, roomy: Boolean) {
-    val settings = rememberSettings()
-    val shelf = rememberShelf()
-    val track = shelf.find(now.loc)
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun Heading(now: Now, onGo: ((Go) -> Unit) -> Unit, modifier: Modifier = Modifier, lines: Int = 2) {
+    val track = rememberShelf().find(now.loc)
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             AnimatedContent(now.title, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "title") { title ->
-                Text(title, Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(title, Modifier.fillMaxWidth(), style = MaterialTheme.typography.headlineSmall, maxLines = lines, overflow = TextOverflow.Ellipsis)
             }
             Text(
                 now.artist,
@@ -170,35 +182,45 @@ private fun Controls(now: Now, onSheet: (String) -> Unit, onGo: ((Go) -> Unit) -
         }
         Heart(now)
     }
+}
+
+@Composable
+private fun Controls(now: Now, onSheet: (String) -> Unit, onGo: ((Go) -> Unit) -> Unit, roomy: Boolean) = BoxWithConstraints {
+    val settings = rememberSettings()
+    // Smaller on a narrow screen, so nothing is squeezed or cut off.
+    val fit = (maxWidth / BUTTONS).coerceIn(0.5f, 1f)
+    val tool = minOf(68.dp, maxWidth / 4)
+    Column {
     if (now.problem != null) Text(now.problem, Modifier.fillMaxWidth().padding(bottom = 6.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
     SeekBar(now)
     Spacer(Modifier.height(if (roomy) 12.dp else 2.dp))
     // The play button sits exactly in the middle, with the same on either side.
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            GlyphButton(R.drawable.ph_shuffle, if (now.shuffle) "Turn shuffle off" else "Shuffle", Modifier.size(52.dp), size = 23.dp, tint = if (now.shuffle) sedge.accent else sedge.muted) { PlayerLink.shuffle() }
-            GlyphButton(R.drawable.ph_skip_back_fill, "Previous song", Modifier.size(56.dp), size = 27.dp) { PlayerLink.previous() }
+            GlyphButton(R.drawable.ph_shuffle, if (now.shuffle) "Turn shuffle off" else "Shuffle", Modifier.size(52.dp * fit), size = 23.dp, tint = if (now.shuffle) sedge.accent else sedge.muted) { PlayerLink.shuffle() }
+            GlyphButton(R.drawable.ph_skip_back_fill, "Previous song", Modifier.size(56.dp * fit), size = 27.dp * fit) { PlayerLink.previous() }
             Spacer(Modifier.width(4.dp))
         }
-        PlayGlyph(now, 78.dp)
+        PlayGlyph(now, 78.dp * fit)
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Spacer(Modifier.width(4.dp))
-            GlyphButton(R.drawable.ph_skip_forward_fill, "Next song", Modifier.size(56.dp), size = 27.dp, enabled = now.next) { PlayerLink.next() }
+            GlyphButton(R.drawable.ph_skip_forward_fill, "Next song", Modifier.size(56.dp * fit), size = 27.dp * fit, enabled = now.next) { PlayerLink.next() }
             GlyphButton(
                 if (now.repeat == Player.REPEAT_MODE_ONE) R.drawable.ph_repeat_once else R.drawable.ph_repeat,
                 when (now.repeat) { Player.REPEAT_MODE_ONE -> "Repeating this song. Turn repeat off"; Player.REPEAT_MODE_ALL -> "Repeating all. Repeat this song"; else -> "Repeat all" },
-                Modifier.size(52.dp), size = 23.dp, tint = if (now.repeat != Player.REPEAT_MODE_OFF) sedge.accent else sedge.muted,
+                Modifier.size(52.dp * fit), size = 23.dp, tint = if (now.repeat != Player.REPEAT_MODE_OFF) sedge.accent else sedge.muted,
             ) { PlayerLink.repeat() }
         }
     }
     Spacer(Modifier.height(if (roomy) 20.dp else 2.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Tool(sleepLeft(now), "Sleep timer", if (now.sleeping) R.drawable.ph_moon_fill else R.drawable.ph_moon, now.sleeping) { onSheet("sleep") }
+        Tool(sleepLeft(now), "Sleep timer", if (now.sleeping) R.drawable.ph_moon_fill else R.drawable.ph_moon, now.sleeping, tool) { onSheet("sleep") }
         // Neither reaches a TV or speaker.
         val here = now.tv.isEmpty()
-        Tool("Sound", "Equalizer", R.drawable.ph_sliders_horizontal, settings.eq_on && here, here) { onGo { it.to("equalizer") } }
-        Tool(PlaybackService.speedName(now.speed), "Speed", null, now.speed != 1f && here, here) { onSheet("speed") }
-        Tool("Add", "Add to a playlist", R.drawable.ph_list_plus, false) { onSheet("add") }
+        Tool("Sound", "Equalizer", R.drawable.ph_sliders_horizontal, settings.eq_on && here, tool, here) { onGo { it.to("equalizer") } }
+        Tool(PlaybackService.speedName(now.speed), "Speed", null, now.speed != 1f && here, tool, here) { onSheet("speed") }
+        Tool("Add", "Add to a playlist", R.drawable.ph_list_plus, false, tool) { onSheet("add") }
+    }
     }
 }
 
@@ -229,10 +251,10 @@ fun sleepLeft(now: Now): String {
 }
 
 @Composable
-private fun Tool(text: String, label: String, icon: Int?, lit: Boolean, enabled: Boolean = true, onClick: () -> Unit) {
+private fun Tool(text: String, label: String, icon: Int?, lit: Boolean, width: Dp, enabled: Boolean = true, onClick: () -> Unit) {
     val tint = if (lit) sedge.accent else sedge.ink
     Column(
-        Modifier.alpha(if (enabled) 1f else 0.38f).clip(MaterialTheme.shapes.medium).clickable(enabled, role = Role.Button, onClick = onClick).widthIn(min = 68.dp).heightIn(min = 56.dp).padding(horizontal = 6.dp, vertical = 6.dp)
+        Modifier.alpha(if (enabled) 1f else 0.38f).clip(MaterialTheme.shapes.medium).clickable(enabled, role = Role.Button, onClick = onClick).widthIn(min = width).heightIn(min = 56.dp).padding(horizontal = if (width < 68.dp) 0.dp else 6.dp, vertical = 6.dp)
             .semantics(mergeDescendants = true) { contentDescription = "$label, $text" },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
