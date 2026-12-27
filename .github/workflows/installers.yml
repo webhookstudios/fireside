@@ -152,11 +152,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev
       - run: ./build-deb.sh
+      - name: Wrap the .deb as an AppImage
+        run: sudo apt-get install -y squashfs-tools && packaging/appimage.sh dist/*.deb dist
       - run: sudo apt-get install -y ./dist/*.deb && fireside --self-check
       - uses: actions/upload-artifact@v4
         with:
           name: Fireside-linux
-          path: dist/*.deb
+          path: |
+            dist/*.deb
+            dist/*.AppImage
 
   release:
     # Only for a version tag, and only when every system built and passed.
