@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Draws the app's icons as Android vector files: Phosphor shapes (the same set the desktop
-Fireside uses) and the flame from the desktop app's icon. Needs fontTools."""
+Fireside uses) and the cut gem from the desktop app's icon. Needs fontTools."""
 import glob, os, re
 from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.pens.transformPen import TransformPen
@@ -45,17 +45,22 @@ for font, names, tail in [("Phosphor.ttf", REGULAR, ""), ("Phosphor-Fill.ttf", F
         save("ph_" + n.lower() + tail, 24, 1024, path(pen.getCommands(), "#FFFFFFFF"))
 
 svg = open(os.path.join(HERE, "../../data/io.github.webhookstudios.Fireside.svg")).read()
-plate, flame, tri = [re.sub(r"\d+\.\d+", lambda m: f"{float(m[0]):.1f}".removesuffix(".0"), d) for d in re.findall(r'<path d="([^"]+)"', svg)]
-CX, CY = 512, 500  # the middle of the flame
+# The faces of the gem: every path after the green plate, with its own color.
+faces = re.findall(r'<path d="(M[^"]+)" fill="(#[0-9A-F]{6})"', svg)
+assert len(faces) == 11, "the desktop icon is no longer the cut gem"
+CX, CY = 512, 507  # the middle of the gem
+# One color only: lighter and darker faces become more and less see-through.
+SOLID = {"#FBF8F0": "FF", "#C4DFD7": "D9", "#8FC1B6": "B3", "#5BA598": "80", "#EBCB8C": "F2", "#E0B86A": "CC", "#C79A4C": "99", "#12332F": "66"}
 
 def group(scale, middle, body):
     return (f'    <group android:scaleX="{scale}" android:scaleY="{scale}" android:translateX="{middle - CX * scale:.3f}" '
             f'android:translateY="{middle - CY * scale:.3f}">\n{body}\n    </group>')
 
-one = lambda c: path(flame, c, " " * 8)
-save("ic_launcher_foreground", 108, 108, group(0.081, 54, one("#E0B86A") + "\n" + path(tri, "#F8F9F5", " " * 8)))
-save("ic_launcher_mono", 108, 108, group(0.081, 54, one("#FFFFFFFF")))
-save("ic_fireside", 24, 24, group(0.039, 12, one("#FFFFFFFF")))
+gem = lambda color: "\n".join(path(d, color(c), " " * 8) for d, c in faces)
+mono = gem(lambda c: f"#{SOLID[c]}FFFFFF")
+save("ic_launcher_foreground", 108, 108, group(0.079, 54, gem(lambda c: c)))
+save("ic_launcher_mono", 108, 108, group(0.079, 54, mono))
+save("ic_fireside", 24, 24, group(0.0315, 12, mono))
 with open(os.path.join(OUT, "ic_launcher_background.xml"), "w") as f:
     f.write("""<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android">

@@ -1,7 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:scaleX="0.081" android:scaleY="0.081" android:translateX="12.528" android:translateY="13.500">
-        <path android:fillColor="#FFFFFFFF" android:pathData="M512 232C560 304 728 404 728 568C728 680 632 760 512 760C392 760 296 680 296 568C296 484 340 428 392 388C400 452 432 484 472 492C456 400 470 304 512 232ZM474.2 526.8Q469.5 524 464 524Q460 524 456.3 525.5Q452.7 527 449.9 529.9Q447 532.7 445.5 536.3Q444 540 444 544V696Q444 701.5 446.8 706.2Q448.8 709.6 452 712Q455.2 714.4 459.1 715.4Q462.9 716.4 466.9 715.8Q470.8 715.2 474.2 713.2L602.2 637.2Q606.6 634.6 609.2 630.2Q611.2 626.8 611.8 622.9Q612.4 618.9 611.4 615.1Q610.4 611.2 608 608Q605.6 604.8 602.2 602.8Z" />
+    <group android:scaleX="0.079" android:scaleY="0.079" android:translateX="13.552" android:translateY="13.947">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M322 356L414 470L262 604Z" />
+        <path android:fillColor="#D9FFFFFF" android:pathData="M414 470L524 560L262 604Z" />
+        <path android:fillColor="#FFFFFFFF" android:pathData="M560 164L524 560L414 470Z" />
+        <path android:fillColor="#B3FFFFFF" android:pathData="M560 164L690 400L524 560Z" />
+        <path android:fillColor="#80FFFFFF" android:pathData="M690 400L762 604L524 560Z" />
+        <path android:fillColor="#F2FFFFFF" android:pathData="M262 604L524 560L500 700Z" />
+        <path android:fillColor="#CCFFFFFF" android:pathData="M524 560L762 604L500 700Z" />
+        <path android:fillColor="#CCFFFFFF" android:pathData="M262 604L500 700L346 770Z" />
+        <path android:fillColor="#99FFFFFF" android:pathData="M346 770L500 700L512 850Z" />
+        <path android:fillColor="#66FFFFFF" android:pathData="M500 700L676 776L512 850Z" />
+        <path android:fillColor="#99FFFFFF" android:pathData="M500 700L762 604L676 776Z" />
     </group>
 </vector>
